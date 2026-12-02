@@ -254,6 +254,8 @@ try:
     conn.close()
     logging.info('Alpaca DB update completed successfully')
 except Exception as e:
-    logging.error(f'Error in Alpaca DB update: {str(e)}')
+    logging.exception(f'Error in Alpaca DB update: {str(e)}')
     if 'conn' in locals():
         conn.close()
+    # Exit non-zero so the cron wrapper sees the failure and sends an alert.
+    raise

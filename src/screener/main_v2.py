@@ -3,11 +3,12 @@ from oauth2client.service_account import ServiceAccountCredentials
 from gspread_dataframe import set_with_dataframe
 import datetime as dt
 import pandas as pd
-from finvizfinance.screener.overview import Overview
 import json
 import pytz
 import os
 from aatinaa import sharia_status
+from finviz_source import fetch_universe
+from tracker import alpaca_opens, update_tracker
 import time
 from alpaca.data import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
@@ -237,25 +238,19 @@ def col_to_letter(col_num):
 
 
 def run_finviz_screen():
-    """Run Finviz with expanded filters, fall back to core if too few results."""
-    foverview = Overview()
-    foverview.set_filter(filters_dict=EXPANDED_FILTERS)
-    finviz = foverview.screener_view()
+    """Run Finviz with expanded filters, fall back to core if too few results.
 
-    if isinstance(finviz, pd.DataFrame) and len(finviz) >= 3:
+    Raises if finviz cannot be read. An empty frame means nothing matched.
+    """
+    finviz = fetch_universe(EXPANDED_FILTERS)
+    if len(finviz) >= 3:
         print(f"Expanded CANSLIM filters returned {len(finviz)} stocks")
         return finviz
 
     print("Expanded filters too restrictive, falling back to core filters...")
-    foverview = Overview()
-    foverview.set_filter(filters_dict=CORE_FILTERS)
-    finviz = foverview.screener_view()
-
-    if isinstance(finviz, pd.DataFrame):
-        print(f"Core filters returned {len(finviz)} stocks")
-        return finviz
-
-    return None
+    finviz = fetch_universe(CORE_FILTERS)
+    print(f"Core filters returned {len(finviz)} stocks")
+    return finviz
 
 
 def main():
@@ -273,29 +268,30 @@ def main():
     # ── (M) Market Direction ──
     market_status, spy_df = check_market_direction(start, now)
     if spy_df is None:
-        print("Could not fetch SPY data — aborting.")
-        return "Could not determine market direction"
+        raise RuntimeError("Could not fetch SPY data from Alpaca")
+    # The trading day this list is for. Taken from the market data and not the
+    # clock, so a run on a holiday or after midnight is still dated correctly.
+    run_date = spy_df.index[-1].strftime("%Y-%m-%d")
+    print(f"  Trading day: {run_date}")
     print()
+
+    fetch_opens = alpaca_opens(alpaca_client)
 
     # ── Finviz Pre-Filter (C, A, I) ──
     finviz = run_finviz_screen()
-    if finviz is None:
-        return "Could not get stocks from FinViz"
-
-    if "P/E" in finviz.columns:
-        finviz.drop(columns=["P/E"], inplace=True)
-    if "No." in finviz.columns:
-        finviz.drop(columns=["No."], inplace=True)
 
     stocks = finviz.to_dict("records")
     print(f"Processing {len(stocks)} stocks\n")
 
+    if not stocks:
+        # finviz answered and nothing matched: every open position gets sold.
+        update_tracker([], 'v2', run_date, fetch_opens)
+        print("No stocks matched the screen today. Sheet left unchanged.")
+        return f"No stocks matched. Market: {market_status}"
+
     # ── Per-stock analysis loop ──
     stock_data = []
     for i, stock in enumerate(stocks):
-        if "Ticker\n\n" in stock:
-            stock["Ticker"] = stock.pop("Ticker\n\n")
-
         ticker = stock["Ticker"]
         print(f"[{i+1}/{len(stocks)}] {ticker}...", end=" ")
 
@@ -346,9 +342,15 @@ def main():
         except Exception as e:
             print(f"ERROR: {e}")
 
-    if not stock_data:
-        print("\nNo stocks processed!")
-        return "No stocks processed"
+    # In July 2026 finviz changed its page and the tickers came back mangled
+    # ("AANET" for ANET). Alpaca had no data for them, the run "succeeded" with
+    # an empty list, and nobody noticed. Most names missing means something is
+    # wrong with the names, not with the stocks.
+    if len(stock_data) < len(stocks) / 2:
+        raise RuntimeError(
+            f"Only {len(stock_data)} of {len(stocks)} finviz tickers have price data in Alpaca. "
+            f"First few tickers: {[s['Ticker'] for s in stocks[:5]]}"
+        )
 
     output = pd.DataFrame(stock_data)
     print(f"\n{len(output)} stocks processed. Computing scores...")
@@ -369,17 +371,21 @@ def main():
     output = output.round({"Price": 2, "Change": 4, "RS": 2, "Vol Ratio": 2,
                            "Base Depth %": 1, "Tightness": 2})
 
-    # Record results in the tracker (never blocks the main flow)
+    print(f"Sharia: {output['Sharia'].value_counts().to_dict()}")
+
+    # Record results in the tracker. A failure here must not stop the sheet from
+    # being written, but it does fail the run at the end so it gets noticed.
+    tracker_error = None
     try:
-        from tracker import record_screener_run
         tracked = output[output['Sharia'] != 'FAILED']
         tickers_data = [
             {'ticker': row['Ticker'], 'price': row['Price'], 'score': row['Score']}
             for _, row in tracked.iterrows()
         ]
-        record_screener_run(tickers_data, 'v2')
+        update_tracker(tickers_data, 'v2', run_date, fetch_opens)
     except Exception as e:
-        print(f"[Tracker] Warning — could not record run: {e}")
+        tracker_error = e
+        print(f"[Tracker] Error — could not record run: {e}")
 
     # ── Column ordering: key metrics first ──
     priority = ["Ticker", "Company", "Score", "RS", "Price", "Change", "Volume",
@@ -465,6 +471,8 @@ def main():
     sheet.columns_auto_resize(0, col_count)
 
     print(f"\nDone! Tab '{tab_title}' created. Market: {market_status}")
+    if tracker_error is not None:
+        raise tracker_error
     return f"CANSLIM v2 complete. Market: {market_status}"
 
 

@@ -18,36 +18,50 @@ def _conn():
     return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
 
 
+VERSION = 'v2'
+
+BUYING = "Buys at next open"
+SELLING = "Sells at next open"
+
+
 def _get_open_positions(version):
-    conn = _conn()
-    signals = pd.read_sql_query(
-        "SELECT ticker, entry_date, entry_price "
-        "FROM screener_signals "
-        "WHERE screener_version = ? AND exit_date IS NULL "
-        "ORDER BY entry_date",
-        conn, params=[version],
-    )
-    if signals.empty:
+    """Everything not yet sold: waiting to buy, held, or waiting to sell."""
+    try:
+        conn = _conn()
+        signals = pd.read_sql_query(
+            "SELECT ticker, signal_date, entry_date, entry_price, exit_signal_date "
+            "FROM screener_signals "
+            "WHERE screener_version = ? AND exit_date IS NULL "
+            "ORDER BY signal_date, ticker",
+            conn, params=[version],
+        )
+        latest = pd.read_sql_query(
+            "SELECT t.ticker, t.close_price AS current_price, t.score "
+            "FROM screener_tracker t "
+            "INNER JOIN ("
+            "  SELECT ticker, MAX(date) AS max_date "
+            "  FROM screener_tracker WHERE screener_version = ? GROUP BY ticker"
+            ") m ON t.ticker = m.ticker AND t.date = m.max_date "
+            "WHERE t.screener_version = ?",
+            conn, params=[version, version],
+        )
         conn.close()
+    except (sqlite3.Error, pd.errors.DatabaseError):
+        # No database yet, or the tracker tables have not been created.
+        return pd.DataFrame()
+    if signals.empty:
         return pd.DataFrame()
 
-    latest = pd.read_sql_query(
-        "SELECT t.ticker, t.close_price AS current_price, t.score, t.date AS last_seen "
-        "FROM screener_tracker t "
-        "INNER JOIN ("
-        "  SELECT ticker, MAX(date) AS max_date "
-        "  FROM screener_tracker WHERE screener_version = ? GROUP BY ticker"
-        ") m ON t.ticker = m.ticker AND t.date = m.max_date "
-        "WHERE t.screener_version = ?",
-        conn, params=[version, version],
-    )
-    conn.close()
-
     df = signals.merge(latest, on='ticker', how='left')
+    df['status'] = "Open"
+    df.loc[df['exit_signal_date'].notna(), 'status'] = SELLING
+    df.loc[df['entry_date'].isna(), 'status'] = BUYING
+
     today = datetime.now()
     df['days_held'] = df['entry_date'].apply(
-        lambda d: (today - datetime.strptime(d, '%Y-%m-%d')).days
+        lambda d: (today - datetime.strptime(d, '%Y-%m-%d')).days if pd.notna(d) else None
     )
+    # Not bought yet means no entry price, so these stay empty for those rows.
     df['shares'] = HYPOTHETICAL_INVESTMENT / df['entry_price']
     df['current_value'] = df['shares'] * df['current_price']
     df['pnl'] = df['current_value'] - HYPOTHETICAL_INVESTMENT
@@ -56,15 +70,18 @@ def _get_open_positions(version):
 
 
 def _get_closed_positions(version):
-    conn = _conn()
-    df = pd.read_sql_query(
-        "SELECT ticker, entry_date, exit_date, entry_price, exit_price, return_pct "
-        "FROM screener_signals "
-        "WHERE screener_version = ? AND exit_date IS NOT NULL "
-        "ORDER BY exit_date DESC",
-        conn, params=[version],
-    )
-    conn.close()
+    try:
+        conn = _conn()
+        df = pd.read_sql_query(
+            "SELECT ticker, entry_date, exit_date, entry_price, exit_price, return_pct "
+            "FROM screener_signals "
+            "WHERE screener_version = ? AND exit_date IS NOT NULL "
+            "ORDER BY exit_date DESC",
+            conn, params=[version],
+        )
+        conn.close()
+    except (sqlite3.Error, pd.errors.DatabaseError):
+        return pd.DataFrame()
 
     if df.empty:
         return pd.DataFrame()
@@ -104,10 +121,12 @@ HEADER_STYLE = {
 
 
 def _summary_cards(open_df, closed_df):
-    n_open = len(open_df)
+    # Only positions that have actually been bought count as money deployed.
+    held = open_df[open_df['entry_price'].notna()] if len(open_df) else open_df
+    n_open = len(held)
     total_deployed = n_open * HYPOTHETICAL_INVESTMENT
-    current_value = open_df['current_value'].sum() if n_open else 0
-    unrealized_pnl = open_df['pnl'].sum() if n_open else 0
+    current_value = held['current_value'].sum() if n_open else 0
+    unrealized_pnl = held['pnl'].sum() if n_open else 0
     unrealized_pct = (unrealized_pnl / total_deployed * 100) if total_deployed else 0
 
     n_closed = len(closed_df)
@@ -144,17 +163,22 @@ def _format_open_table(df):
     if df.empty:
         return html.P("No open positions.", style={'textAlign': 'center', 'color': '#95a5a6'})
 
+    def fmt(pattern):
+        return lambda x: pattern.format(x) if pd.notna(x) else "—"
+
     display = pd.DataFrame({
         'Ticker': df['ticker'],
-        'Entry Date': df['entry_date'],
-        'Days Held': df['days_held'],
-        'Entry Price': df['entry_price'].apply(lambda x: f"${x:,.2f}"),
-        'Current Price': df['current_price'].apply(lambda x: f"${x:,.2f}"),
-        'Shares ($10K)': df['shares'].apply(lambda x: f"{x:,.1f}"),
-        'Current Value': df['current_value'].apply(lambda x: f"${x:,.0f}"),
-        'P&L ($)': df['pnl'].apply(lambda x: f"${x:+,.0f}"),
-        'P&L (%)': df['pnl_pct'].apply(lambda x: f"{x:+.1f}%"),
-        '_pnl_raw': df['pnl'],
+        'Status': df['status'],
+        'Listed': df['signal_date'],
+        'Bought': df['entry_date'].fillna("—"),
+        'Days Held': df['days_held'].apply(fmt("{:.0f}")),
+        'Entry Price': df['entry_price'].apply(fmt("${:,.2f}")),
+        'Current Price': df['current_price'].apply(fmt("${:,.2f}")),
+        'Shares ($10K)': df['shares'].apply(fmt("{:,.1f}")),
+        'Current Value': df['current_value'].apply(fmt("${:,.0f}")),
+        'P&L ($)': df['pnl'].apply(fmt("${:+,.0f}")),
+        'P&L (%)': df['pnl_pct'].apply(fmt("{:+.1f}%")),
+        '_pnl_raw': df['pnl'].fillna(0),
     })
     if 'score' in df.columns and df['score'].notna().any():
         display.insert(1, 'Score', df['score'].apply(lambda x: f"{x:.0f}" if pd.notna(x) else "—"))
@@ -217,22 +241,13 @@ def create_layout():
     return html.Div([
         html.H2("Screener Performance",
                  style={'textAlign': 'center', 'marginBottom': '10px', 'color': '#2c3e50'}),
-        html.P("Track hypothetical $10K positions based on screener appearances.",
-               style={'textAlign': 'center', 'color': '#7f8c8d', 'marginBottom': '25px'}),
-
-        html.Div([
-            html.Label("Screener Version:", style={'fontWeight': 'bold', 'marginRight': '10px'}),
-            dcc.Dropdown(
-                id='sp-version-dropdown',
-                options=[
-                    {'label': 'v1 — Trend Template', 'value': 'v1'},
-                    {'label': 'v2 — CANSLIM', 'value': 'v2'},
-                ],
-                value='v2',
-                clearable=False,
-                style={'width': '250px', 'display': 'inline-block', 'verticalAlign': 'middle'},
-            ),
-        ], style={'textAlign': 'center', 'marginBottom': '25px'}),
+        html.P("A hypothetical $10K in every stock the CANSLIM screener lists.",
+               style={'textAlign': 'center', 'color': '#7f8c8d', 'marginBottom': '6px'}),
+        html.P("The screener runs after the market closes, so a stock is bought at the next "
+               "trading day's opening price after it first appears, and sold at the next "
+               "opening price after it drops off the list.",
+               style={'textAlign': 'center', 'color': '#7f8c8d', 'fontSize': '13px',
+                      'maxWidth': '720px', 'margin': '0 auto 25px'}),
 
         html.Div(id='sp-summary-cards'),
 
@@ -265,12 +280,11 @@ layout = create_layout
     Output('sp-open-table', 'children'),
     Output('sp-closed-table', 'children'),
     Output('sp-ticker-filter', 'options'),
-    Input('sp-version-dropdown', 'value'),
     Input('sp-ticker-filter', 'value'),
 )
-def update_page(version, ticker_filter):
-    open_df = _get_open_positions(version)
-    closed_df = _get_closed_positions(version)
+def update_page(ticker_filter):
+    open_df = _get_open_positions(VERSION)
+    closed_df = _get_closed_positions(VERSION)
 
     ticker_options = [{'label': t, 'value': t}
                       for t in sorted(closed_df['ticker'].unique())] if not closed_df.empty else []

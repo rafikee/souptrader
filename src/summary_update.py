@@ -402,6 +402,8 @@ try:
     conn.close()
     logging.info('Summary update completed successfully')
 except Exception as e:
-    logging.error(f'Error in summary update: {str(e)}')
+    logging.exception(f'Error in summary update: {str(e)}')
     if 'conn' in locals():
         conn.close()
+    # Exit non-zero so the cron wrapper sees the failure and sends an alert.
+    raise

@@ -1,55 +1,41 @@
 # SoupTrader
 
-A trading performance tracking system that integrates with Alpaca API to track and analyze trading performance. In my version I manually uploaded historical data not from Alpaca into the db. Now this program updates my database from Alpaca daily.
+Two things that share one SQLite database:
 
-## Setup
+1. **A dashboard** (Dash) showing my trading performance and how the stock screener's picks
+   would have done. It only reads the database.
+2. **Two scheduled jobs** that write it:
+   - `src/alpaca_update_db.py` + `src/summary_update.py` pull fills, fees and transfers from
+     Alpaca every night and rebuild the summary tables.
+   - `src/screener/main_v2.py` runs a CANSLIM-style screen every weekday evening. finviz
+     supplies the list of stocks that pass the fundamental filters, Alpaca supplies the price
+     history used to score them, and the result goes to a Google Sheet.
 
-Firstly you'll have to create a python virtual environment. I createed venv folder in the root. Then make sure to install all the requirements.
+## How screener performance is measured
 
-1. Create a `.env` file with your Alpaca API credentials
-```bash
-cp .env.example .env
-# Edit .env with your actual API credentials
-```
+The screener runs after the market closes, so its picks cannot be bought at that day's close.
+`src/screener/tracker.py` buys each stock at the **next trading day's opening price** after it
+first appears on the list and sells it at the next opening price after it drops off. Those
+are the prices a market-on-open order would have filled at.
 
-2. Initialize the database
-```bash
-python3 setup_db.py
-```
+## Running it
 
-## Usage
+Everything runs from one container image, built by GitHub Actions on every push to `main`.
+The dashboard is that image's default command. The jobs run the same image with the database
+directory and the credentials mounted in; `pi/run-job.sh` is the cron wrapper that does it.
 
-The system consists of two main scripts:
+The jobs need a `.env` with `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`, and the screener
+needs a Google service account key at `src/screener/service_account.json`. Neither is in the
+repository or the image.
 
-1. `alpaca_update_db.py` - Fetches latest trades and updates from Alpaca API
-2. `summary_update.py` - Calculates and updates performance metrics
+`CLAUDE.md` has the deployment details.
 
-You can run both scripts using:
-```bash
-./run_alpaca_update.sh
-```
+## Database tables
 
-Then there is the dashboard, there is a script that runs the dashboard in the background
+- `trades`, `funds`, `swings_funding`: raw data from Alpaca, plus history loaded by hand
+- `monthly_summary`, `quarterly_summary`, `yearly_summary`, `yearly_stock_pnl`: rebuilt nightly
+- `screener_tracker`: one row per stock per day it was on the screener's list
+- `screener_signals`: one row per hypothetical trade
 
-## Database Structure
-
-The system uses SQLite with the following tables:
-- `trades` - Raw trade data from Alpaca
-- `funds` - Fund transfers and deposits
-- `monthly_summary` - Monthly performance metrics
-- `quarterly_summary` - Quarterly performance metrics
-- `yearly_summary` - Yearly performance metrics
-- `yearly_stock_pnl` - Yearly P&L by stock
-
-## Logging
-
-Logs are stored in:
-- `alpaca_update.log` - Alpaca API update logs
-- `summary_update.log` - Performance calculation logs
-- `setup.log` - Database setup logs 
-
-## Things to consider 
-
-- There is a cronjob that runs this script at 1 am daily run_alpaca_update.sh
-- You need to make sure all the paths are updated in the scripts and in the py files
-- Any historic trades not from alpaca need to be loaded manually
+The v1 screener and the backtesting code were removed on 2026-12-01. They are still in git
+under the tag `archive/v1-screener-and-backtesting`.
