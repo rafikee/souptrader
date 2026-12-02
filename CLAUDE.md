@@ -111,16 +111,18 @@ Not decided yet:
 - Whether v1 is still wanted, or only v2.
 - Whether cron failures should alert through ntfy, the way the restic jobs do.
 
-Leftovers from the migration:
+Leftovers on the Pi, for the cleanup step:
 
-- The old source-build Coolify app `r92l6cqttqj95to12h0jiv0x` is **stopped**, with
-  auto-deploy off. **Do not press Start or Deploy on it**: that rebuilds on the Pi. If a
-  container with that UUID in its name is ever running, something re-triggered it.
-- The old image is tagged `souptrader-rollback:05f9bfd` on the Pi.
-- The GitHub repo still has a push webhook pointing at Coolify. It is inert.
-- On the Pi: `venv.broken-py313-20260501/` (525 MB), `requirements.txt.before-rebuild-20260501`,
+- `venv.broken-py313-20260501/` (525 MB), `requirements.txt.before-rebuild-20260501`,
   `.claude/settings.local.json`, `data/souptrade.backup.db`, and an empty
-  `/mnt/usb/backtest_data`.
+  `/mnt/usb/backtest_data`. Whether the live `venv/` goes too depends on where the cron jobs
+  end up.
+- `~/souptrader-pre-delete.db`, a copy of the database taken on 2026-12-01 just before the
+  old Coolify app was deleted. Safe to remove once nobody misses anything.
+
+The old source-build Coolify app (`r92l6cqttqj95to12h0jiv0x`), its image and the GitHub push
+webhook that fed it were all deleted on 2026-12-01. If that UUID shows up anywhere, it is a
+stale reference.
 
 ## Design docs
 
