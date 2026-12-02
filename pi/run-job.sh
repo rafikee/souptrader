@@ -27,10 +27,7 @@ NTFY_URL_FILE=/home/rafikee/.config/souptrader/ntfy-url
 KUMA_URL_FILE="/home/rafikee/.config/souptrader/kuma-push-url-$JOB"
 
 case "$JOB" in
-  # The else branch is for an image from before src/pnl existed (2026-12-02), so
-  # this wrapper works on either side of that deploy. Remove it once the new
-  # image has run a night.
-  alpaca-update) CMD='if [ -d src/pnl ]; then python -m src.pnl.nightly; else python src/alpaca_update_db.py && python src/summary_update.py; fi' ;;
+  alpaca-update) CMD='python -m src.pnl.nightly' ;;
   screener)      CMD='python src/screener/main_v2.py' ;;
   *) echo "usage: $0 alpaca-update|screener" >&2; exit 2 ;;
 esac

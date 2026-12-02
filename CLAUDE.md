@@ -236,9 +236,9 @@ Things about the screener that are known and were left alone:
 Done on 2026-12-02, P&L side: the nightly job was rebuilt as `src/pnl/` (see "The P&L job").
 It counts partial fills, pulls dividends, tracks trades as round trips and checks the
 positions against Alpaca every night. The MOD/THRM spin-off rows were entered by hand that
-day. The missing ALAB sale and the two dividends come in by themselves the first night the
-new image runs. Kuma monitor 22 watches for a job that never starts. A replay of the new job
-against a copy of the database changed five months and nothing else: 2023-07 +0.07 (fractional ADI shares
+day, and the first run of the new job brought in the missing ALAB sale and two dividends and
+found the positions matching Alpaca. Kuma monitor 22 watches for a job that never starts.
+The new job changed five months and nothing else: 2023-07 +0.07 (fractional ADI shares
 no longer truncated), 2025-08 +187.88 (ALAB), 2025-09 +2.81 and 2026-06 +1.88 (dividends),
 and 2026-12 (new trades).
 
@@ -246,14 +246,6 @@ Rafik's order of work, set that day: P&L accuracy first, the screener second bec
 still iterating on the ideas there, and **the dashboard UI last**. The UI has not been
 touched yet: nothing on the page shows `round_trips`, open positions or a "data through"
 date, and it has no charts.
-
-To finish once the image containing `src/pnl/` has run a night:
-
-- Remove the `else` branch in `pi/run-job.sh` (it keeps the wrapper working with an image
-  from before `src/pnl/`) and `scp` it to the Pi again.
-- On the Pi, move `logs/alpaca_update.log` and `logs/summary_update.log` into `logs/old/`.
-  Only the old scripts wrote them; the job now prints, and the wrapper keeps
-  `logs/alpaca-update.log`.
 
 Known and left alone: `src/setup_db.py` does not create the schema the live database has
 (no `swings_funding`, no `description` column, no screener tables, no `round_trips`), so it
@@ -286,6 +278,8 @@ Left on the Pi on purpose, all in `/home/rafikee`:
 - `souptrader-before-pnl-rebuild-20261202.db`: the database just before the spin-off rows
   were added and the new P&L job first ran.
 - `run-job.sh.before-pnl-rebuild-20261202`: the wrapper before that change.
+- `dev/souptrader/logs/old/alpaca_update.log` and `summary_update.log`: what the two old
+  scripts logged. The job now prints, and the wrapper keeps `logs/alpaca-update.log`.
 - `souptrader-before-tracker-reset-20261201.db`: the database just before the old tracker
   tables were dropped. The only convenient copy of the old v1 and v2 signal history.
 - `souptrader-pre-delete.db`: taken earlier the same day, before the old Coolify app was
