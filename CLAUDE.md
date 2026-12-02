@@ -129,10 +129,11 @@ the old rows were dropped rather than migrated.
 
 Things about the screener that are known and were left alone:
 
-- **The expanded CANSLIM filters have never matched.** All 125 logged runs fell back to the
-  core filters, which are the same filters v1 used. If the expanded set ever returns 3 or
-  more stocks, that day's list shrinks from about 80 names to those few and the tracker
-  sells everything else.
+- **v2 uses the same finviz filters v1 did.** The stricter "expanded CANSLIM" set that
+  `main_v2.py` used to try first never matched 3 stocks in any of 125 runs, so the fallback
+  was always what ran. It was removed on 2026-12-01: the day it did match, the list would
+  have shrunk from about 80 names to a handful and the tracker would have sold the rest.
+  What makes v2 "CANSLIM" is the scoring, not the universe.
 - **Sharia status decides what is tracked.** Stocks marked `FAILED` by the aatinaa API are
   left out. If that API is down every stock comes back `UNKNOWN`, which counts as tracked,
   so the tracker would buy the normally excluded ones for a day.
@@ -151,8 +152,6 @@ prices arrive with the 17:05 run on 2026-12-02.
 
 Not decided yet:
 
-- Whether to remove the expanded filters, since they have never matched and are a risk to
-  the tracking the day they do.
 - Whether to add an Uptime Kuma push monitor for "the job never ran". Today only a job that
   runs and fails is noticed.
 - Placing real paper orders through Alpaca (`execution_layer_v0_plan.md`). Deferred until

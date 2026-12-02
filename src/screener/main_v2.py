@@ -21,8 +21,15 @@ APCA_API_SECRET_KEY = os.getenv('APCA_API_SECRET_KEY')
 
 alpaca_client = StockHistoricalDataClient(APCA_API_KEY_ID, APCA_API_SECRET_KEY)
 
-# Finviz filters: core set (same as v1) and expanded CANSLIM additions
-CORE_FILTERS = {
+# The finviz pre-filter: size, liquidity, trend and quarterly growth.
+#
+# There used to be a second, stricter set (5-year EPS growth, ROE, institutional
+# ownership, insider buying) that was tried first, with these as the fallback.
+# It never matched 3 stocks in any of 125 runs, so these were always the real
+# filters. It was removed on 2026-12-01 because the one day it did match, the
+# list would have shrunk from about 80 names to a handful and the tracker would
+# have sold everything else.
+FINVIZ_FILTERS = {
     "Market Cap.": "+Mid (over $2bln)",
     "Average Volume": "Over 1M",
     "200-Day Simple Moving Average": "Price above SMA200",
@@ -30,14 +37,6 @@ CORE_FILTERS = {
     "52-Week High/Low": "30% or more above Low",
     "EPS growthqtr over qtr": "Over 20%",
     "Sales growthqtr over qtr": "Over 20%",
-}
-
-EXPANDED_FILTERS = {
-    **CORE_FILTERS,
-    "EPS growthpast 5 years": "Over 20%",       # (A) Annual earnings quality
-    "Return on Equity": "Over +15%",              # Profitability
-    "InstitutionalOwnership": "Over 50%",         # (I) Smart money confirmation
-    "InsiderTransactions": "Positive (>0%)",      # Insiders buying
 }
 
 
@@ -236,22 +235,6 @@ def col_to_letter(col_num):
     return result
 
 
-def run_finviz_screen():
-    """Run Finviz with expanded filters, fall back to core if too few results.
-
-    Raises if finviz cannot be read. An empty frame means nothing matched.
-    """
-    finviz = fetch_universe(EXPANDED_FILTERS)
-    if len(finviz) >= 3:
-        print(f"Expanded CANSLIM filters returned {len(finviz)} stocks")
-        return finviz
-
-    print("Expanded filters too restrictive, falling back to core filters...")
-    finviz = fetch_universe(CORE_FILTERS)
-    print(f"Core filters returned {len(finviz)} stocks")
-    return finviz
-
-
 def main():
     with open("src/screener/service_account.json") as f:
         sa_json = json.load(f)
@@ -276,8 +259,10 @@ def main():
 
     fetch_opens = alpaca_opens(alpaca_client)
 
-    # ── Finviz Pre-Filter (C, A, I) ──
-    finviz = run_finviz_screen()
+    # ── Finviz Pre-Filter (C) ──
+    # Raises if finviz cannot be read. An empty frame means nothing matched.
+    finviz = fetch_universe(FINVIZ_FILTERS)
+    print(f"Finviz filters returned {len(finviz)} stocks")
 
     stocks = finviz.to_dict("records")
     print(f"Processing {len(stocks)} stocks\n")
