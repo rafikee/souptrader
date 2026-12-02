@@ -10,6 +10,9 @@ app = dash.Dash(__name__, use_pages=True)
 
 app.title = "SoupTrader Dashboard"
 
+# WSGI entry point. The container runs this under gunicorn (see Dockerfile).
+server = app.server
+
 # Main app layout with navigation
 app.layout = html.Div([
     # Navigation header
@@ -18,10 +21,6 @@ app.layout = html.Div([
                 style={'color': '#2c3e50', 'margin': '0', 'display': 'inline-block'}),
         html.Div([
             dcc.Link("My Trading Performance", href="/", 
-                    style={'margin': '0 20px', 'color': '#3498db', 'textDecoration': 'none'}),
-            dcc.Link("Download Ticker Data", href="/download-ticker-data", 
-                    style={'margin': '0 20px', 'color': '#3498db', 'textDecoration': 'none'}),
-            dcc.Link("Backtest", href="/backtest", 
                     style={'margin': '0 20px', 'color': '#3498db', 'textDecoration': 'none'}),
             dcc.Link("Screener Performance", href="/screener-performance", 
                     style={'margin': '0 20px', 'color': '#3498db', 'textDecoration': 'none'})
@@ -33,4 +32,6 @@ app.layout = html.Div([
 ])
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=8050)
+    # Local development only. Debug stays off unless asked for: the Werkzeug
+    # debugger must never be reachable on the public URL.
+    app.run(debug=os.getenv('DASH_DEBUG') == '1', host='0.0.0.0', port=8050)

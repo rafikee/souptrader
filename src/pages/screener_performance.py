@@ -14,7 +14,8 @@ dash.register_page(__name__, path="/screener-performance", name="Screener Perfor
 
 
 def _conn():
-    return sqlite3.connect(DB_PATH)
+    # Read-only: the dashboard never writes, and its data mount is read-only too.
+    return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
 
 
 def _get_open_positions(version):

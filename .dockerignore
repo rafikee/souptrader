@@ -1,0 +1,11 @@
+# The image is public. Nothing secret or machine-local may be copied into it,
+# even when someone builds from a checkout that has these files.
+.git
+.env
+venv*/
+logs/
+data/
+**/__pycache__/
+**/service_account.json
+*.db
+*.log

@@ -9,9 +9,9 @@ import numpy as np
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def load_data():
-    # Connect to SQLite database using relative path
+    # Read-only: the dashboard never writes, and its data mount is read-only too.
     db_path = os.path.join(PROJECT_ROOT, 'data', 'souptrader.db')
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     
     # Load monthly data and sort by month in descending order
     monthly_df = pd.read_sql_query("SELECT * FROM monthly_summary ORDER BY month DESC", conn)
