@@ -37,5 +37,11 @@ jobs:
             ghcr.io/rafikee/souptrader:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # The "Trigger Coolify redeploy" step is added once the Docker-Image app
-      # exists in Coolify and has a UUID to point at.
+      - name: Trigger Coolify redeploy
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        # POST, not GET: Coolify 4.7 answers a GET here with 405.
+        run: |
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $COOLIFY_TOKEN" \
+            "https://coolify.barada.dev/api/v1/deploy?uuid=zbyslycrbnilyjaybs0pzg65&force=false"
