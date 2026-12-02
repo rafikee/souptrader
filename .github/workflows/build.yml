@@ -9,7 +9,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # The P&L code under test is plain Python, so pytest is all it needs.
+      - name: Run tests
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet pytest
+          /tmp/venv/bin/python -m pytest -q
+
   build:
+    # A failing test stops here: no image, no deploy, the live container keeps serving.
+    needs: test
     # Native arm64. Free for public repos, and the Pi is arm64 so nothing is
     # emulated. Do not go back to ubuntu-latest + setup-qemu-action.
     runs-on: ubuntu-24.04-arm

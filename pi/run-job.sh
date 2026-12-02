@@ -10,6 +10,13 @@
 # 1000 (the owner of the data files) with .env and the Google key mounted in.
 #
 # Exits with the job's exit code, and sends an ntfy alert when that is not 0.
+# Exit code 3 from the nightly P&L job means "it ran, but the data needs a look"
+# (see src/pnl/nightly.py); that alert goes out at normal priority, because it
+# fires at 01:00 and repeats every night until someone fixes the data.
+#
+# If ~/.config/souptrader/kuma-push-url-<job> exists, that Uptime Kuma push
+# monitor is pinged on every run, whatever the exit code. Kuma is there to
+# notice a job that never started; ntfy already covers one that ran and failed.
 
 set -u
 
@@ -17,9 +24,10 @@ JOB="${1:-}"
 BASE=/home/rafikee/dev/souptrader
 IMAGE=ghcr.io/rafikee/souptrader:latest
 NTFY_URL_FILE=/home/rafikee/.config/souptrader/ntfy-url
+KUMA_URL_FILE="/home/rafikee/.config/souptrader/kuma-push-url-$JOB"
 
 case "$JOB" in
-  alpaca-update) CMD='python src/alpaca_update_db.py && python src/summary_update.py' ;;
+  alpaca-update) CMD='python -m src.pnl.nightly' ;;
   screener)      CMD='python src/screener/main_v2.py' ;;
   *) echo "usage: $0 alpaca-update|screener" >&2; exit 2 ;;
 esac
@@ -62,11 +70,25 @@ cat "$OUT" >> "$LOG"
 # Keep the log from growing without limit.
 tail -n 20000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 
+if [ -s "$KUMA_URL_FILE" ]; then
+  curl -fsS --max-time 15 -G "$(cat "$KUMA_URL_FILE")" \
+    --data-urlencode "status=up" --data-urlencode "msg=ran, exit code $RC" >/dev/null 2>&1 || true
+fi
+
 if [ "$RC" -ne 0 ] && [ -s "$NTFY_URL_FILE" ]; then
+  if [ "$RC" -eq 3 ] && [ "$JOB" = "alpaca-update" ]; then
+    TITLE="souptrader: the P&L data needs a look"
+    PRIORITY=default
+    TAGS=mag
+  else
+    TITLE="souptrader: $JOB failed (exit $RC)"
+    PRIORITY=high
+    TAGS=rotating_light
+  fi
   curl -fsS --max-time 15 -X POST "$(cat "$NTFY_URL_FILE")" \
-    -H "Title: souptrader: $JOB failed (exit $RC)" \
-    -H "Priority: high" \
-    -H "Tags: rotating_light" \
+    -H "Title: $TITLE" \
+    -H "Priority: $PRIORITY" \
+    -H "Tags: $TAGS" \
     -d "$(tail -n 14 "$OUT" | cut -c1-300)" >/dev/null 2>&1 || true
 fi
 
