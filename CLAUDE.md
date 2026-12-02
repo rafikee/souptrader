@@ -68,7 +68,7 @@ wrapper:
 
 | When | Command | What it does |
 |---|---|---|
-| 01:00 daily | `run-job.sh alpaca-update` | `src/alpaca_update_db.py` then `src/summary_update.py`: pulls fills, fees and transfers from Alpaca, rebuilds the summary tables |
+| 01:00 daily | `run-job.sh alpaca-update` | `python -m src.pnl.nightly`: copies new fills, fees, dividends and transfers from Alpaca, rebuilds the summary tables and the trade table, then checks the positions against Alpaca |
 | 17:05 Mon–Fri | `run-job.sh screener` | `src/screener/main_v2.py`: CANSLIM screen → Google Sheet + tracker tables |
 
 `/home/rafikee/dev/souptrader/run-job.sh` on the Pi is a hand-installed copy of
@@ -88,12 +88,104 @@ ssh baradapi 'tail -30 ~/dev/souptrader/logs/alpaca-update.log'
 `~/.config/souptrader/ntfy-url` on the Pi) and the wrapper exits with the job's exit code.
 Proven end to end on 2026-12-01 with a job that exits 3. For this to keep working, the
 Python scripts must exit non-zero when they fail: do not go back to catching an exception
-and returning a string. A successful run sends nothing, and nothing notices a job that never
-started.
+and returning a string. A successful run sends nothing.
+
+The nightly P&L job has one more exit code, **3: it ran and saved everything, but the data
+needs a look** (see the next section). That alert goes out at normal priority with the title
+"the P&L data needs a look", and repeats every night until the data is fixed.
+
+**Uptime Kuma monitor 22, `souptrader-nightly`, notices a nightly job that never started.**
+The wrapper pings it on every run of `alpaca-update`, whatever the exit code, so Kuma covers
+"never ran" and ntfy covers "ran and failed" and one problem does not alert twice. The push
+URL is in `~/.config/souptrader/kuma-push-url-alpaca-update` on the Pi; the wrapper pings
+`kuma-push-url-<job>` for any job that has such a file. The monitor allows 26 hours between
+pings. The screener has no such monitor, on purpose: it only runs on weekdays.
 
 `~/dev/souptrader` on the Pi is a plain directory, and these exist only there: `data/souptrader.db`,
 `.env` (live Alpaca keys), `service_account.json` (Google Sheets), `logs/`. The Pi's nightly
 restic backup covers `/home/rafikee/dev`, so they are backed up.
+
+## The P&L job
+
+What Rafik wants from this side: to know what each trade made or lost, and to have an
+accurate history of his trading. Accuracy comes before everything else here.
+
+`src/pnl/` is the whole job. `nightly.py` runs three steps:
+
+1. **`sync.py`** reads the account's entire history from Alpaca every night (a handful of
+   requests) and adds what the database does not have. It takes every order that has shares
+   filled, whatever its final status, and uses the filled quantity. An order that fills 154
+   of 170 shares and is then cancelled is a real sale of 154; the old job kept only status
+   `filled` and lost exactly that ALAB sale on 2025-08-06. Existing rows are never changed,
+   except an order that was partly filled when first seen and has filled further since.
+2. **`summary.py`** throws away and rebuilds `monthly_summary`, `quarterly_summary`,
+   `yearly_summary`, `yearly_stock_pnl` and `round_trips`, in one transaction.
+3. **`reconcile.py`** compares the share count of every stock the database thinks is held at
+   Alpaca with Alpaca's own positions.
+
+Tests are in `tests/` and run in GitHub Actions before the image is built. Run them here with
+`python -m pytest` (pytest is the only thing they need).
+
+### What counts as a trade
+
+**A trade is a full round trip in one stock**: it opens when the position goes from zero
+shares to some and closes when it is back to zero. Adding, scaling out and partial fills all
+belong to the one trade. `round_trips` has one row per trade, **including trades still
+open**, which show the profit realized so far, the shares still held and what those cost.
+Win rate and the averages in `yearly_summary` are computed from closed round trips. Before
+2026-12-02 every sell order counted as a trade, so those numbers shifted once, for every year.
+
+**Profit is still booked sell by sell.** The monthly, quarterly and yearly totals get the
+profit on the shares sold on the day they are sold, so closing half a position shows up that
+day. A trade scaled out of across two months is in both months' totals and is one row in
+`round_trips`, dated when it closed.
+
+Other rules, all decided on 2026-12-02:
+
+- Shares are matched first-in-first-out. Alpaca's app shows average cost, so a partial sell
+  can show a different profit there until the position is fully closed.
+- Fills are ordered by their real time and dated by the New York day. Rows from older brokers
+  only have a date; on those days buys go before sells.
+- **Options are cash, not trades.** A fill books cash in or out that day under the
+  underlying's ticker. Rafik only sells the occasional covered call and chose to keep it this
+  way, so there are no option rows in `round_trips`.
+- Rows with category `long_term` or `rsu` are investing and are left out of everything.
+- Fees are in the totals and not in the trade rows.
+- **`funds` and `swings_funding` are Rafik's, and they are different on purpose** for the
+  older brokers: `funds` is all money in and out, `swings_funding` is the money that funded
+  trading. Nothing reads them yet but he may use them. The job adds each new Alpaca transfer
+  to both. **Do not change their contents or meaning without asking him first.**
+
+### When the nightly job says the data needs a look (exit 3)
+
+The job saved the new data and rebuilt the summaries, and then found one of two things.
+
+**Positions differ from Alpaca's.** The alert names each stock with both share counts.
+Almost always this is a corporate action, which arrives without an order: a spin-off, a
+split, a merger, a ticker change. These are entered by hand, using the numbers Alpaca booked
+(`/v2/positions` for the resulting cost, `/v2/account/activities/SPIN` and friends for the
+event). Ids start with `manual-`. The example in the database is MOD spinning off THRM on
+2026-10-02, 0.44619 THRM per MOD share, with $2,227.81 of MOD's cost moving to THRM:
+
+```sql
+INSERT INTO trades (id, side, filled_time, amount, qty, price, platform, status, category, symbol, asset_class, description) VALUES
+ ('manual-20261002-spinoff-THRM', 'buy', '2026-10-02', 2227.81, 49.97328, 44.58, 'alpaca', 'filled', 'short_term', 'THRM', 'us_equity', '...'),
+ ('manual-20261002-spinoff-MOD', 'basis_adjustment', '2026-10-02', -2227.81, 0, NULL, 'alpaca', 'filled', 'short_term', 'MOD', 'us_equity', '...');
+```
+
+A `buy` row creates the new shares at the cost that moved to them. A `basis_adjustment` row
+changes what the shares currently held cost (its amount is signed) without changing how many
+there are. Total cost across the two stays what was paid. Alpaca's activity feed for these is
+messy (nine rows for this one, including a first attempt it reversed), which is why they are
+not generated automatically. Read the positions endpoint, not the feed, for the final numbers.
+
+**A sell could not be matched to shares.** The database has fewer shares than were sold, so
+that sell's profit is not counted. Find the missing buy. With the position check in place
+this should always come with a positions alert too.
+
+Take a copy before editing the database by hand: `sqlite3 data/souptrader.db ".backup
+~/souptrader-before-<what>-<date>.db"`. Then `run-job.sh alpaca-update` rebuilds everything
+and repeats the check.
 
 ## The screener and how its picks are tracked
 
@@ -139,9 +231,38 @@ Things about the screener that are known and were left alone:
   so the tracker would buy the normally excluded ones for a day.
 - The Google Sheet is still written with the full list, as before.
 
-## Where things stand (2026-12-01)
+## Where things stand (2026-12-02)
 
-Done today: the dashboard is on the GHCR pipeline and hardened; the jobs run from the image;
+Done on 2026-12-02, P&L side: the nightly job was rebuilt as `src/pnl/` (see "The P&L job").
+It counts partial fills, pulls dividends, tracks trades as round trips and checks the
+positions against Alpaca every night. The MOD/THRM spin-off rows were entered by hand that
+day. The missing ALAB sale and the two dividends come in by themselves the first night the
+new image runs. Kuma monitor 22 watches for a job that never starts. A replay of the new job
+against a copy of the database changed five months and nothing else: 2023-07 +0.07 (fractional ADI shares
+no longer truncated), 2025-08 +187.88 (ALAB), 2025-09 +2.81 and 2026-06 +1.88 (dividends),
+and 2026-12 (new trades).
+
+Rafik's order of work, set that day: P&L accuracy first, the screener second because he is
+still iterating on the ideas there, and **the dashboard UI last**. The UI has not been
+touched yet: nothing on the page shows `round_trips`, open positions or a "data through"
+date, and it has no charts.
+
+To finish once the image containing `src/pnl/` has run a night:
+
+- Remove the `else` branch in `pi/run-job.sh` (it keeps the wrapper working with an image
+  from before `src/pnl/`) and `scp` it to the Pi again.
+- On the Pi, move `logs/alpaca_update.log` and `logs/summary_update.log` into `logs/old/`.
+  Only the old scripts wrote them; the job now prints, and the wrapper keeps
+  `logs/alpaca-update.log`.
+
+Known and left alone: `src/setup_db.py` does not create the schema the live database has
+(no `swings_funding`, no `description` column, no screener tables, no `round_trips`), so it
+cannot rebuild the database; restic is the recovery path. `src/archive/`, `data/db.py` and
+`data/upload_csv.py` are dead code.
+
+### From 2026-12-01
+
+Done that day: the dashboard is on the GHCR pipeline and hardened; the jobs run from the image;
 the screener works again; the tracker was rebuilt and restarted; failures alert; the v1
 screener, `src/backtesting/` and the old wrapper scripts are gone from `main` (still in git
 under the tag `archive/v1-screener-and-backtesting`); the Pi's venvs, backtest data and stale
@@ -152,13 +273,19 @@ prices arrive with the 17:05 run on 2026-12-02.
 
 Not decided yet:
 
-- Whether to add an Uptime Kuma push monitor for "the job never ran". Today only a job that
-  runs and fails is noticed.
+- Screener ideas from the 2026-12-02 review, none of them decided: use split-adjusted bars
+  for scoring (`get_stock_data` uses raw ones, so a stock that split in the last 400 days
+  gets broken averages), compare each pick with SPY over the same dates, look at returns by
+  score since the tracker buys the whole list regardless of score, store the market
+  direction per run, and give the sharia call a timeout.
 - Placing real paper orders through Alpaca (`execution_layer_v0_plan.md`). Deferred until
   the tracker has a few months of honest numbers.
 
 Left on the Pi on purpose, all in `/home/rafikee`:
 
+- `souptrader-before-pnl-rebuild-20261202.db`: the database just before the spin-off rows
+  were added and the new P&L job first ran.
+- `run-job.sh.before-pnl-rebuild-20261202`: the wrapper before that change.
 - `souptrader-before-tracker-reset-20261201.db`: the database just before the old tracker
   tables were dropped. The only convenient copy of the old v1 and v2 signal history.
 - `souptrader-pre-delete.db`: taken earlier the same day, before the old Coolify app was

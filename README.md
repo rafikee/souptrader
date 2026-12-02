@@ -5,8 +5,9 @@ Two things that share one SQLite database:
 1. **A dashboard** (Dash) showing my trading performance and how the stock screener's picks
    would have done. It only reads the database.
 2. **Two scheduled jobs** that write it:
-   - `src/alpaca_update_db.py` + `src/summary_update.py` pull fills, fees and transfers from
-     Alpaca every night and rebuild the summary tables.
+   - `src/pnl/` (`python -m src.pnl.nightly`) copies fills, fees, dividends and transfers
+     from Alpaca every night, rebuilds the summary tables and the table of trades, and
+     checks that the database holds the same positions Alpaca does.
    - `src/screener/main_v2.py` runs a CANSLIM-style screen every weekday evening. finviz
      supplies the list of stocks that pass the fundamental filters, Alpaca supplies the price
      history used to score them, and the result goes to a Google Sheet.
@@ -17,6 +18,13 @@ The screener runs after the market closes, so its picks cannot be bought at that
 `src/screener/tracker.py` buys each stock at the **next trading day's opening price** after it
 first appears on the list and sells it at the next opening price after it drops off. Those
 are the prices a market-on-open order would have filled at.
+
+## How profit is counted
+
+Profit on a stock is booked on the day shares are sold, first-in-first-out, so the monthly
+totals move when a sale happens. A trade is a full round trip: it opens when a position goes
+from zero shares to some and closes when it is back to zero, however many buys and sells
+happen in between. Options are booked as cash in or out on the day of each fill.
 
 ## Running it
 
@@ -34,6 +42,8 @@ repository or the image.
 
 - `trades`, `funds`, `swings_funding`: raw data from Alpaca, plus history loaded by hand
 - `monthly_summary`, `quarterly_summary`, `yearly_summary`, `yearly_stock_pnl`: rebuilt nightly
+- `round_trips`: one row per trade, from the first buy until the position is back to zero
+  shares, including trades that are still open. Rebuilt nightly.
 - `screener_tracker`: one row per stock per day it was on the screener's list
 - `screener_signals`: one row per hypothetical trade
 
