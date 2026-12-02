@@ -4,7 +4,6 @@ from gspread_dataframe import set_with_dataframe
 import datetime as dt
 import pandas as pd
 import json
-import pytz
 import os
 from aatinaa import sharia_status
 from finviz_source import fetch_universe
@@ -397,8 +396,8 @@ def main():
     output = output[ordered + remaining + [c for c in hidden if c in output.columns]]
 
     # ── Write to Google Sheet (CANSLIM tab) ──
-    ny_date = dt.datetime.now(pytz.timezone("America/New_York")).strftime("%m-%d-%Y")
-    tab_title = f"CANSLIM {ny_date}"
+    # Named after the trading day the list is for, not the moment it was written.
+    tab_title = f"CANSLIM {dt.datetime.strptime(run_date, '%Y-%m-%d').strftime('%m-%d-%Y')}"
 
     gc = gspread.authorize(creds)
     gs = gc.open("Stock Screener")
