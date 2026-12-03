@@ -284,10 +284,15 @@ still iterating on the ideas there, and **the dashboard UI last**. The UI has no
 touched yet: nothing on the page shows `round_trips`, open positions or a "data through"
 date, and it has no charts.
 
-Known and left alone: `src/setup_db.py` does not create the schema the live database has
-(no `swings_funding`, no `description` column, no screener tables, no `round_trips`), so it
-cannot rebuild the database; restic is the recovery path. `src/archive/`, `data/db.py` and
-`data/upload_csv.py` are dead code.
+**`schema.sql` is the live database's schema**, dumped from the Pi on 2026-12-02. The tests
+build their databases from it, and `tests/test_schema.py` fails if a `CREATE TABLE IF NOT
+EXISTS` in the code stops matching it (editing one of those does not change the live table).
+After changing the live schema, dump it again; the command is at the top of the file.
+`sqlite3 new.db < schema.sql` gives an empty database of the right shape, but the data only
+comes back from restic. It replaced `src/setup_db.py`, which created a schema years out of
+date.
+
+Known and left alone: `src/archive/`, `data/db.py` and `data/upload_csv.py` are dead code.
 
 ### From 2026-12-01
 

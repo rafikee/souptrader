@@ -1,8 +1,14 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 
 from src.pnl import reconcile, summary, sync
+
+
+# The live database's schema, so these tests cannot pass against a shape the
+# real database does not have.
+SCHEMA = (Path(__file__).parent.parent / "schema.sql").read_text()
 
 
 def order(**changes):
@@ -37,21 +43,7 @@ class FakeAlpaca:
 @pytest.fixture
 def conn():
     conn = sqlite3.connect(":memory:")
-    conn.executescript("""
-        CREATE TABLE trades (id TEXT PRIMARY KEY, side TEXT, filled_time DATETIME, amount, qty,
-            price, platform TEXT, status TEXT, category TEXT, symbol TEXT, asset_class TEXT,
-            description TEXT);
-        CREATE TABLE funds (id TEXT PRIMARY KEY, type TEXT, date DATE, amount, platform TEXT);
-        CREATE TABLE swings_funding (id TEXT PRIMARY KEY, flow TEXT, date DATE, amount, platform TEXT);
-        CREATE TABLE monthly_summary (month TEXT PRIMARY KEY, realized_profit REAL);
-        CREATE TABLE quarterly_summary (quarter TEXT PRIMARY KEY, realized_profit REAL);
-        CREATE TABLE yearly_summary (year INTEGER PRIMARY KEY, realized_profit REAL,
-            options_profit REAL, total_fees REAL, total_dividends REAL, total_trades_closed INTEGER,
-            win_rate REAL, avg_trade_duration REAL, avg_profit_per_trade REAL, avg_position_size REAL,
-            simple_avg_return REAL, position_weighted_return REAL, avg_winning_position_size REAL,
-            avg_winning_return_pct REAL, avg_losing_position_size REAL, avg_losing_return_pct REAL);
-        CREATE TABLE yearly_stock_pnl (ticker TEXT, year INTEGER, profit REAL, PRIMARY KEY (ticker, year));
-    """)
+    conn.executescript(SCHEMA)
     yield conn
     conn.close()
 
