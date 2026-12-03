@@ -432,8 +432,10 @@ waiting to be sold gets a row too. Below it, the tracker's closed trades.
   to show the rest. He found a sideways-scrolling table hard to discover on his iPhone, so
   **do not go back to tables that scroll sideways**. From 1360px every column is shown.
 - Stocks that fail the sharia check are behind the button (`?failed=1`), as before.
-- The heading is "Rafik's Screener", with the list's date and the market direction as a
-  coloured badge under it. He wants no other text up there: the stock counts are gone, and
+- The heading is "Rafik's Screener", with the list's date, and under that the market
+  direction as a tinted card: the status in large type and a three-step scale (downtrend,
+  under pressure, confirmed uptrend) with the current step filled in. He asked for it to be
+  prominent. He wants no other text up there: the stock counts are gone, and
   the paragraph explaining the hypothetical $10,000 and next-open pricing sits behind
   "How these numbers work", closed until clicked.
 

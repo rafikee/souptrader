@@ -11,10 +11,18 @@
   {% if not run %}
   <p class="empty">The screener has not stored a list yet.</p>
   {% else %}
-  <p class="asof">
-    <span class="date">{{ run.day }}</span>
-    <span class="market {{ market_tone }}"><span class="dot" aria-hidden="true"></span>Market: {{ (run.market_status or 'unknown') | capitalize }}</span>
-  </p>
+  <p class="date">{{ run.day }}</p>
+  <div class="market {{ market_tone }}">
+    <div>
+      <span class="market-label">Market direction</span>
+      <strong class="market-now">{{ (run.market_status or 'Unknown') | capitalize }}</strong>
+    </div>
+    <ol class="market-scale" aria-hidden="true">
+      <li class="{{ 'on' if market_tone == 'down' }}">Downtrend</li>
+      <li class="{{ 'on' if market_tone == 'pressure' }}">Under pressure</li>
+      <li class="{{ 'on' if market_tone == 'up' }}">Uptrend</li>
+    </ol>
+  </div>
   {% if run.note %}<p class="fresh warn"><span class="dot" aria-hidden="true"></span>This list is incomplete. {{ run.note }}</p>{% endif %}
   {% endif %}
 

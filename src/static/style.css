@@ -136,13 +136,23 @@ a.tile:hover { text-decoration: none; outline: 2px solid var(--ink); outline-off
 /* Screener */
 section.first { margin-top: 22px; }
 section.first .stats { margin-top: 16px; }
-.asof { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 0; }
-.asof .date { font-size: 17px; font-weight: 600; }
-.market { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; background: var(--panel); color: var(--ink-2); }
-.market .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.market.up { background: var(--gain-wash); color: var(--gain); }
-.market.pressure { background: var(--warn-wash); color: var(--warn-ink); }
-.market.down { background: var(--loss-wash); color: var(--loss); }
+.date { font-size: 17px; font-weight: 600; margin: 6px 0 0; }
+/* Market direction: a tinted card with the three possible states under it and
+   the current one filled in, so the colour is never the only signal. */
+.market { --tone: var(--ink-2); --wash: var(--panel); margin: 12px 0 0; padding: 16px; border-radius: 12px; background: var(--wash); border-left: 6px solid var(--tone); display: grid; gap: 14px; }
+.market.up { --tone: var(--gain); --wash: var(--gain-wash); }
+.market.pressure { --tone: #b97a00; --wash: var(--warn-wash); }
+.market.down { --tone: var(--loss); --wash: var(--loss-wash); }
+.market-label { display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.market-now { display: block; font-size: 26px; line-height: 1.2; letter-spacing: -0.01em; color: var(--tone); }
+.market.pressure .market-now { color: var(--warn-ink); }
+.market-scale { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; list-style: none; margin: 0; padding: 0; }
+.market-scale li { font-size: 12px; color: var(--ink-2); text-align: center; padding-top: 8px; border-top: 6px solid rgba(27, 36, 55, .12); border-radius: 3px 3px 0 0; }
+.market-scale li.on { border-top-color: var(--tone); color: var(--ink); font-weight: 700; }
+@media (min-width: 760px) {
+  .market { grid-template-columns: 1fr minmax(0, 420px); align-items: center; padding: 18px 20px; }
+  .market-now { font-size: 30px; }
+}
 .info { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
 .info summary { display: inline-block; cursor: pointer; color: var(--accent); list-style: none; padding: 4px 0; }
 .info summary::-webkit-details-marker { display: none; }
