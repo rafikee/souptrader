@@ -254,22 +254,14 @@ slightly when its stock pays a dividend; closed trades are never repriced). The 
 last SPY bar, not the clock, so holiday runs and reruns are harmless.
 
 **A tracked stock that stops trading** (acquired, delisted, or renamed so its old symbol has
-no prices) can never get a fill. Once a held or pending stock has had no price for more than
-7 days, the screener run finishes everything else and then exits non-zero naming the ticker
-and its signal id, every evening until the signal is closed by hand. Use the last price it
-really traded at (for an acquisition, the deal price):
-
-```sql
-UPDATE screener_signals
-SET exit_signal_date = COALESCE(exit_signal_date, '<last day it traded>'),
-    exit_date = '<last day it traded>', exit_price = <price>,
-    return_pct = ROUND((<price> - entry_price) / entry_price * 100, 2)
-WHERE id = <signal id>;
--- or, if it was never bought (entry_date is NULL): DELETE FROM screener_signals WHERE id = <signal id>;
-```
-
-For a rename where the new symbol is back on the list, the tracker has already opened a new
-signal under the new name, so closing the old one at its last price is all there is to do.
+no prices) can never get the fill it is waiting for, so the tracker closes it itself. Once a
+stock waiting to be sold has had no price for more than 7 days, it is sold at the last price
+it had: its last open if Alpaca still returns its history, else the price on its last evening
+on the list. One waiting to be bought is dropped with no trade. The run prints a `[Tracker]`
+line for each and does not alert; Rafik chose this on 2026-12-02 over closing them by hand.
+A renamed stock that is back on the list under its new symbol shows up as two trades with a
+day or two between them. A stock still on the list is never closed this way, whatever
+Alpaca returns for it on one night.
 
 Tracking restarted from empty on 2026-12-01 and only covers v2. The old tracker booked every
 exit at the last close where the stock was still on the list, which is the price before the
