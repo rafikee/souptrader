@@ -7,7 +7,7 @@ Two things that share one SQLite database:
 2. **Two scheduled jobs** that write it:
    - `src/pnl/` (`python -m src.pnl.nightly`) copies fills, fees, dividends and transfers
      from Alpaca every night, rebuilds the summary tables and the table of trades, and
-     checks that the database holds the same positions Alpaca does.
+     checks that the database holds the same positions and the same cash Alpaca does.
    - `src/screener/main_v2.py` runs a CANSLIM-style screen every weekday evening. finviz
      supplies the list of stocks that pass the fundamental filters, Alpaca supplies the price
      history used to score them, and the result goes to a Google Sheet.

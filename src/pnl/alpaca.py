@@ -85,3 +85,6 @@ class Alpaca:
 
     def positions(self):
         return self.get("/v2/positions")
+
+    def account(self):
+        return self.get("/v2/account")

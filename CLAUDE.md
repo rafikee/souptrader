@@ -68,7 +68,7 @@ wrapper:
 
 | When | Command | What it does |
 |---|---|---|
-| 01:00 daily | `run-job.sh alpaca-update` | `python -m src.pnl.nightly`: copies new fills, fees, dividends and transfers from Alpaca, rebuilds the summary tables and the trade table, then checks the positions against Alpaca |
+| 01:00 daily | `run-job.sh alpaca-update` | `python -m src.pnl.nightly`: copies new fills, fees, dividends and transfers from Alpaca, rebuilds the summary tables and the trade table, then checks the positions and the cash against Alpaca |
 | 17:05 Mon–Fri | `run-job.sh screener` | `src/screener/main_v2.py`: CANSLIM screen → Google Sheet + tracker tables |
 
 `/home/rafikee/dev/souptrader/run-job.sh` on the Pi is a hand-installed copy of
@@ -110,7 +110,7 @@ restic backup covers `/home/rafikee/dev`, so they are backed up.
 What Rafik wants from this side: to know what each trade made or lost, and to have an
 accurate history of his trading. Accuracy comes before everything else here.
 
-`src/pnl/` is the whole job. `nightly.py` runs three steps:
+`src/pnl/` is the whole job. `nightly.py` runs four steps:
 
 1. **`sync.py`** reads the account's entire history from Alpaca every night (a handful of
    requests) and adds what the database does not have. It takes every order that has shares
@@ -122,6 +122,11 @@ accurate history of his trading. Accuracy comes before everything else here.
    `yearly_summary`, `yearly_stock_pnl` and `round_trips`, in one transaction.
 3. **`reconcile.py`** compares the share count of every stock the database thinks is held at
    Alpaca with Alpaca's own positions.
+4. **`reconcile.py`** then adds up the cash every Alpaca row in the database moved
+   (transfers, buys, sells, option fills, fees, dividends) and compares it with the cash
+   balance Alpaca reports. This catches what share counts cannot: a wrong amount, a missed
+   fee, a kind of account activity the sync does not copy. On 2026-12-02 the two agreed to
+   the cent once that day's fees were allowed for.
 
 Tests are in `tests/` and run in GitHub Actions before the image is built. Run them here with
 `python -m pytest` (pytest is the only thing they need).
@@ -158,7 +163,7 @@ Other rules, all decided on 2026-12-02:
 
 ### When the nightly job says the data needs a look (exit 3)
 
-The job saved the new data and rebuilt the summaries, and then found one of two things.
+The job saved the new data and rebuilt the summaries, and then found one of three things.
 
 **Positions differ from Alpaca's.** The alert names each stock with both share counts.
 Almost always this is a corporate action, which arrives without an order: a spin-off, a
@@ -178,6 +183,19 @@ changes what the shares currently held cost (its amount is signed) without chang
 there are. Total cost across the two stays what was paid. Alpaca's activity feed for these is
 messy (nine rows for this one, including a first attempt it reversed), which is why they are
 not generated automatically. Read the positions endpoint, not the feed, for the final numbers.
+
+A row entered by hand is left out of the cash check, because a spin-off or a split moves
+shares and cost and no cash. If a corporate action did pay cash (a cash merger, cash in lieu
+of a fraction), start that row's id with `manual-cash-` and it is counted.
+
+**The cash differs from Alpaca's.** The alert gives both balances and the difference. The
+check allows $1 either way. It also allows the database to be higher by up to 0.01% of the
+last 5 days' sells, because Alpaca takes the regulatory fees on a sell out of the balance at
+once and lists them as activities a day or more later. Past that, something moved cash that
+the database does not have. List the account's activities by type
+(`/v2/account/activities`) and look for a type `sync.py` does not copy, or an amount equal
+to the difference. If the positions differ too, fix those first: a missing fill throws the
+cash off by its whole amount.
 
 **A sell could not be matched to shares.** The database has fewer shares than were sold, so
 that sell's profit is not counted. Find the missing buy. With the position check in place

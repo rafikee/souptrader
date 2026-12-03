@@ -2,18 +2,19 @@
 
     python -m src.pnl.nightly
 
-Three steps, in order:
+Four steps, in order:
   1. sync       copy new fills, fees, dividends and transfers from Alpaca
   2. summaries  rebuild the summary tables and the trade table
-  3. check      compare the database's positions with Alpaca's
+  3. positions  compare the database's positions with Alpaca's
+  4. cash       compare the cash the database adds up to with Alpaca's
 
 Exit codes, which pi/run-job.sh turns into alerts:
   0  everything is up to date and the positions match
   1  a step failed (Alpaca unreachable, bad key, database error). The traceback
      is in the log and nothing after the failing step ran.
   3  the job finished and the data is saved, but it does not add up: a sell
-     that could not be matched to shares, or positions that differ from
-     Alpaca's. Someone has to look, usually to enter a corporate action by hand
+     that could not be matched to shares, or positions or cash that differ
+     from Alpaca's. Someone has to look, usually to enter a corporate action by hand
      (see CLAUDE.md).
 """
 
@@ -40,10 +41,11 @@ def main():
         sync.sync(conn, alpaca)
         unmatched = summary.rebuild(conn)
         mismatched = reconcile.check(conn, alpaca)
+        cash = reconcile.check_cash(conn, alpaca)
     finally:
         conn.close()
 
-    if not unmatched and not mismatched:
+    if not unmatched and not mismatched and not cash:
         return 0
 
     # Printed last on purpose: the alert quotes the end of the output.
@@ -51,6 +53,10 @@ def main():
     if mismatched:
         print("The database and Alpaca hold different positions:")
         for line in mismatched:
+            print(f"  {line}")
+    if cash:
+        print("The cash does not match:")
+        for line in cash:
             print(f"  {line}")
     if unmatched:
         print("Rows the profit calculation could not use:")

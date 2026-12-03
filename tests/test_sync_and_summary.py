@@ -16,8 +16,12 @@ def order(**changes):
 
 
 class FakeAlpaca:
-    def __init__(self, orders=(), activities=(), positions=()):
+    def __init__(self, orders=(), activities=(), positions=(), cash="0"):
         self._orders, self._activities, self._positions = orders, activities, positions
+        self._cash = cash
+
+    def account(self):
+        return {"cash": self._cash}
 
     def orders(self):
         return list(self._orders)
@@ -215,3 +219,60 @@ def test_position_differences_are_named(conn):
         "ALAB: database has 154 shares, Alpaca has 0",
         "THRM: database has 0 shares, Alpaca has 49.9733",
     ]
+
+
+# ── cash check ──
+
+@pytest.fixture
+def cash_conn(conn):
+    """Rows that add up to 10000 - 3000 - 1000 + 1200 + 200 - 0.50 + 2 = 7401.50."""
+    conn.executemany("INSERT INTO funds (id, type, date, amount, platform) VALUES (?,?,?,?,?)", [
+        ("dep", "CSD", "2025-01-02", 10000, "alpaca"),
+        ("wd", "CSW", "2025-03-01", 3000, "alpaca"),
+        ("old", "CSD", "2019-01-02", 777, "schwab"),                       # another broker
+    ])
+    conn.executemany("INSERT INTO trades (id, side, filled_time, amount, qty, symbol, asset_class, "
+                     "platform) VALUES (?,?,?,?,?,?,?,?)", [
+        ("1", "buy", "2025-01-06T15:00:00Z", 1000.0, 100, "ABC", "us_equity", "alpaca"),
+        ("2", "sell", "2025-01-20T15:00:00Z", 1200.0, 100, "ABC", "us_equity", "alpaca"),
+        ("3", "sell", "2025-02-04T15:00:00Z", 200.0, 1, "SMCI", "us_option", "alpaca"),
+        ("4", None, "2025-02-05", 0.5, None, None, "fee", "alpaca"),
+        ("5", None, "2025-02-06", 2.0, None, "ABC", "dividend", "alpaca"),
+        ("6", "buy", "2025-02-07", 5000.0, 10, "VTI", "us_equity", "schwab"),   # another broker
+        # A spin-off entered by hand moves shares and cost, not cash.
+        ("manual-20250301-spinoff-XYZ", "buy", "2025-03-01", 400.0, 9, "XYZ", "us_equity", "alpaca"),
+        ("manual-20250301-spinoff-ABC", "basis_adjustment", "2025-03-01", -400.0, 0, "ABC",
+         "us_equity", "alpaca"),
+    ])
+    return conn
+
+
+def test_cash_adds_up(cash_conn):
+    assert reconcile.database_cash(cash_conn) == pytest.approx(7401.50)
+    assert reconcile.check_cash(cash_conn, FakeAlpaca(cash="7401.50")) == []
+    assert reconcile.check_cash(cash_conn, FakeAlpaca(cash="7400.75")) == []     # within a dollar
+
+
+def test_cash_difference_is_reported(cash_conn):
+    assert reconcile.check_cash(cash_conn, FakeAlpaca(cash="7351.50")) == [
+        "the database adds up to $7,401.50, Alpaca has $7,351.50, a difference of $+50.00"]
+    assert len(reconcile.check_cash(cash_conn, FakeAlpaca(cash="7410"))) == 1
+
+
+def test_manual_cash_row_counts(cash_conn):
+    cash_conn.execute("INSERT INTO trades (id, side, filled_time, amount, qty, symbol, asset_class, "
+                      "platform) VALUES ('manual-cash-20250401-merger-XYZ', 'sell', '2025-04-01', "
+                      "450.0, 9, 'XYZ', 'us_equity', 'alpaca')")
+    assert reconcile.database_cash(cash_conn) == pytest.approx(7851.50)
+
+
+def test_fees_not_listed_yet_are_allowed_after_a_sell(cash_conn):
+    from datetime import date
+    cash_conn.execute("INSERT INTO trades (id, side, filled_time, amount, qty, symbol, asset_class, "
+                      "platform) VALUES ('7', 'sell', '2025-06-02T15:00:00Z', 100000.0, 50, 'ABC', "
+                      "'us_equity', 'alpaca')")
+    alpaca = FakeAlpaca(cash="107396.50")     # 5.00 lower than the database: fees already taken
+    assert reconcile.check_cash(cash_conn, alpaca, today=date(2025, 6, 3)) == []
+    # The allowance is only for the database being higher, and only for a few days.
+    assert len(reconcile.check_cash(cash_conn, FakeAlpaca(cash="107406.50"), today=date(2025, 6, 3))) == 1
+    assert len(reconcile.check_cash(cash_conn, alpaca, today=date(2025, 6, 20))) == 1
