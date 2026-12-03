@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Screener · SoupTrader{% endblock %}
+{% block main %}
+
+<section>
+  <h1>Tonight's list</h1>
+  {% if not run %}
+  <p class="empty">The screener has not stored a list yet.</p>
+  {% else %}
+  <p class="count">List for {{ run.day }} · Market: {{ (run.market_status or 'unknown') | capitalize }} ·
+    {{ passing }} stocks{% if failed %}, and {{ failed }} more that fail the sharia check{% endif %}</p>
+  {% if run.note %}<p class="fresh warn"><span class="dot" aria-hidden="true"></span>This list is incomplete. {{ run.note }}</p>{% endif %}
+  {% if failed %}
+  <p><a class="toggle {{ 'on' if show_failed }}" href="/screener{{ '' if show_failed else '?failed=1' }}">
+    {{ 'Hide' if show_failed else 'Show' }} the {{ failed }} that fail the sharia check</a></p>
+  {% endif %}
+  {% if rows %}
+  <div class="scroll">
+  <table class="rows grid">
+    <thead><tr>
+      <th></th><th>Ticker</th><th>Company</th><th>Sector</th><th class="num">Score</th><th class="num">RS</th>
+      <th class="num">Price</th><th class="num">Change</th><th class="num">Volume (M)</th>
+      <th class="num">Mkt cap ($B)</th><th class="num">Vol ratio</th><th class="num">Base depth %</th>
+      <th class="num">Tightness</th><th>Sharia</th><th class="num">Days on list</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr {% if r.sharia == 'FAILED' %}class="failed"{% endif %}>
+      <td>{% if r.is_new %}<span class="new">NEW</span>{% endif %}</td>
+      <td class="sym">{{ r.ticker }}</td>
+      <td>{{ r.company }}</td>
+      <td class="muted">{{ r.sector }}</td>
+      <td class="num">{{ r.score | number }}</td>
+      <td class="num">{{ r.rs | number(1) }}</td>
+      <td class="num">{{ r.price | money(signed=False) }}</td>
+      <td class="num {{ r.change | tone }}">{{ (r.change * 100) | pct if r.change is not none else '—' }}</td>
+      <td class="num">{{ (r.volume / 1e6) | number(1) if r.volume is not none else '—' }}</td>
+      <td class="num">{{ (r.market_cap / 1e9) | number(1) if r.market_cap is not none else '—' }}</td>
+      <td class="num">{{ r.vol_ratio | number(2) }}</td>
+      <td class="num">{{ r.base_depth | number(1) }}</td>
+      <td class="num">{{ r.tightness | number(2) }}</td>
+      <td class="sharia-{{ r.sharia | lower | replace(' ', '-') }}">{{ r.sharia_label }}</td>
+      <td class="num">{{ r.days_on_list }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No stocks on the list.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section>
+  <h2>How the picks have done</h2>
+  <p class="note">A hypothetical {{ investment | money(0, signed=False) }} in every stock the screener lists. The screener runs after the market closes, so a stock is bought at the next trading day's opening price after it first appears, and sold at the next opening price after it drops off the list.</p>
+  <dl class="stats">
+    <div><dt>Open positions</dt><dd>{{ cards.open }}</dd></div>
+    <div><dt>Capital deployed</dt><dd>{{ cards.deployed | money(0, signed=False) }}</dd></div>
+    <div><dt>Current value</dt><dd>{{ cards.value | money(0, signed=False) }}</dd></div>
+    <div><dt>Unrealized P&amp;L</dt><dd class="{{ cards.unrealized | tone }}">{{ cards.unrealized | money(0) }}{% if cards.unrealized_pct is not none %} ({{ cards.unrealized_pct | pct(1) }}){% endif %}</dd></div>
+    <div><dt>Closed trades</dt><dd>{{ cards.closed }}</dd></div>
+    <div><dt>Win rate</dt><dd>{{ cards.win_rate | pct(0, signed=False) }}</dd></div>
+    <div><dt>Realized P&amp;L</dt><dd class="{{ cards.realized | tone }}">{{ cards.realized | money(0) }}</dd></div>
+    <div><dt>Avg return</dt><dd class="{{ cards.avg_return | tone }}">{{ cards.avg_return | pct(1) }}</dd></div>
+  </dl>
+</section>
+
+<section>
+  <h2>Open positions</h2>
+  {% if open_rows %}
+  <div class="scroll">
+  <table class="rows grid">
+    <thead><tr>
+      <th>Ticker</th><th class="num">Score</th><th>Status</th><th class="num">Listed</th><th class="num">Bought</th>
+      <th class="num">Days held</th><th class="num">Entry</th><th class="num">Last close</th>
+      <th class="num">Value</th><th class="num">P&amp;L</th><th class="num">P&amp;L %</th>
+    </tr></thead>
+    <tbody>
+    {% for p in open_rows %}
+    <tr>
+      <td class="sym">{{ p.ticker }}</td>
+      <td class="num">{{ p.score | number }}</td>
+      <td class="muted">{{ p.status }}</td>
+      <td class="num">{{ p.signal_date | day }}</td>
+      <td class="num">{{ p.entry_date | day }}</td>
+      <td class="num">{{ p.days_held if p.days_held is not none else '—' }}</td>
+      <td class="num">{{ p.entry_price | money(signed=False) }}</td>
+      <td class="num">{{ p.current_price | money(signed=False) }}</td>
+      <td class="num">{{ p.value | money(0, signed=False) }}</td>
+      <td class="num {{ p.pnl | tone }}">{{ p.pnl | money(0) }}</td>
+      <td class="num {{ p.pnl_pct | tone }}">{{ p.pnl_pct | pct(1) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No open positions.</p>
+  {% endif %}
+</section>
+
+<section id="closed">
+  <h2>Closed trades</h2>
+  {% if tickers %}
+  <form class="filters" method="get" action="/screener#closed">
+    {% if show_failed %}<input type="hidden" name="failed" value="1">{% endif %}
+    <label>Ticker
+      <select name="ticker" data-submit>
+        <option value="">All</option>
+        {% for t in tickers %}<option {% if t == ticker %}selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Apply</button>
+  </form>
+  {% endif %}
+  {% if closed_rows %}
+  <div class="scroll">
+  <table class="rows grid">
+    <thead><tr>
+      <th>Ticker</th><th class="num">Bought</th><th class="num">Sold</th><th class="num">Days held</th>
+      <th class="num">Entry</th><th class="num">Exit</th><th class="num">Return</th><th class="num">P&amp;L</th>
+    </tr></thead>
+    <tbody>
+    {% for c in closed_rows %}
+    <tr>
+      <td class="sym">{{ c.ticker }}</td>
+      <td class="num">{{ c.entry_date | day }}</td>
+      <td class="num">{{ c.exit_date | day }}</td>
+      <td class="num">{{ c.days_held }}</td>
+      <td class="num">{{ c.entry_price | money(signed=False) }}</td>
+      <td class="num">{{ c.exit_price | money(signed=False) }}</td>
+      <td class="num {{ c.return_pct | tone }}">{{ c.return_pct | pct(1) }}</td>
+      <td class="num {{ c.pnl | tone }}">{{ c.pnl | money(0) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No closed trades yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}

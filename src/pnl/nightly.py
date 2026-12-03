@@ -29,7 +29,7 @@ NEEDS_A_LOOK = 3
 def main():
     from dotenv import load_dotenv
 
-    from . import reconcile, summary, sync
+    from . import reconcile, runlog, summary, sync
     from .alpaca import Alpaca
 
     load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
@@ -42,6 +42,9 @@ def main():
         unmatched = summary.rebuild(conn)
         mismatched = reconcile.check(conn, alpaca)
         cash = reconcile.check_cash(conn, alpaca)
+        # Only reached when every step ran, so the website's "updated" time
+        # is the last time the data was fully brought up to date.
+        runlog.record(conn, mismatched, cash, unmatched)
     finally:
         conn.close()
 

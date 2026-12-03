@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{% block title %}SoupTrader{% endblock %}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/">SoupTrader</a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="/" {% if active == 'pnl' %}class="on" aria-current="page"{% endif %}>P&amp;L</a>
+      <a href="/screener" {% if active == 'screener' %}class="on" aria-current="page"{% endif %}>Screener</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+{% block main %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

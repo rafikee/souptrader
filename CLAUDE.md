@@ -3,7 +3,7 @@
 Two halves that share one repo, one container image and one SQLite database on the baradapi
 Pi (`ssh baradapi`):
 
-1. **The dashboard**, a Dash app at **https://trade.barada.dev**. It is public on purpose and
+1. **The dashboard**, a Flask app at **https://trade.barada.dev**. It is public on purpose and
    has no login. It runs in a container on the Pi through Coolify.
 2. **Two cron jobs** on the Pi that update the database and run the stock screener. They run
    the same image as the dashboard, in short-lived containers.
@@ -137,9 +137,9 @@ accurate history of his trading. Accuracy comes before everything else here.
    the cent once that day's fees were allowed for.
 
 Tests are in `tests/` and run in GitHub Actions before the image is built. They cover the
-P&L job, the sharia lookup, the stored screener list and the tracker (`test_tracker.py` steps
-it one evening at a time over made-up prices). Run them here with
-`uv run --with pytest --with requests python -m pytest`.
+P&L job, the sharia lookup, the stored screener list, the tracker (`test_tracker.py` steps
+it one evening at a time over made-up prices) and the website's pages. Run them here with
+`uv run --with pytest --with requests --with Flask --with tzdata python -m pytest`.
 
 ### What counts as a trade
 
@@ -305,7 +305,8 @@ Rafik's order of work, set that day: P&L accuracy first, the screener second bec
 still iterating on the ideas there, and **the dashboard UI last**. An independent audit the
 same evening led to the cash check, the incomplete-list rule, paper keys for the screener,
 `schema.sql`, the tracker's tests and the website replacing the Google Sheet. The data side
-is settled enough for the UI work to start.
+is settled enough for the UI work to start. The website moved from Dash to Flask the same
+night and the P&L page was redone; see "The website".
 
 **`schema.sql` is the live database's schema**, dumped from the Pi on 2026-12-02. The tests
 build their databases from it, and `tests/test_schema.py` fails if a `CREATE TABLE IF NOT
@@ -359,55 +360,80 @@ The old source-build Coolify app (`r92l6cqttqj95to12h0jiv0x`), its image and the
 webhook that fed it were all deleted on 2026-12-01. If that UUID shows up anywhere, it is a
 stale reference.
 
-## The UI rework (not started)
+## The website
 
-Rafik wants the whole dashboard UI redone, and said on 2026-12-02 that he will probably give
-it to a separate session. Agree on what each page shows with him before building; he works
-step by step. What exists now is two pages built at different times with inline styles:
+Flask with Jinja templates, one stylesheet and one small script, no build step and no
+JavaScript library. Dash was replaced on 2026-12-02. gunicorn still serves `app:server`.
 
-- `/` (`src/pages/live.py`): three tables of realized profit by month, quarter and year, read
-  from `monthly_summary`, `quarterly_summary` and `yearly_summary`.
-- `/screener-performance` (`src/pages/screener_performance.py`): tonight's list from
-  `screener_list` and `screener_runs` (through `screener_list.load_latest`), then the
-  tracker's open and closed positions from `screener_signals` and `screener_tracker`.
+| | |
+|---|---|
+| `src/app.py` | the routes: `/`, `/screener`, and `/screener-performance` redirecting to it |
+| `src/pages/pnl.py`, `screener.py` | what each page reads from the database |
+| `src/pages/formats.py` | how money, percents and dates are written |
+| `src/templates/`, `src/static/style.css` | the HTML and the one stylesheet |
+| `src/static/app.js` | the P&L chart (hand-drawn SVG with a hover crosshair) and auto-submitting selects |
 
-Data that is in the database and on no page yet:
+Everything is rendered on the server and every setting is in the URL (`?period=2025&symbol=NVDA&sort=gain&page=2`),
+so links and the back button work. The look is light only (Rafik does not want a dark mode)
+and takes after Webull's P&L screens, which he shared as inspiration on 2026-12-02: a large
+headline number, a running-total chart, coloured month tiles, gainers and losers as cards.
 
-- `round_trips`: one row per trade, open ones included, with realized profit, return, days
-  held and what the open shares cost. This is the per-trade view he asked the P&L work for.
-- Open trades. `round_trips` has their shares, cost and profit realized so far. **No
-  current prices and no unrealized profit on the P&L page**: Rafik decided against it.
-- A "data through" date for the P&L side, **which he wants**. Nothing records when the
-  nightly job last ran, so the job has to store that (when it ran and whether the checks
-  passed). This is the one change to `src/pnl/` that the UI work includes.
-- Past screener lists. Every night is kept in `screener_list`; he wants a date picker, later.
-- `yearly_stock_pnl`: profit per stock per year. It books a whole trade in the year it
-  closed and leaves out open trades, while the yearly totals book sell by sell. Decide with
-  him which he wants to see before showing it.
-- There are no charts anywhere.
+**Pages display, the nightly jobs compute.** If a page needs a number that is not in a
+table, say so and let him decide whether a job should store it. Do not recompute profit in a
+page, or there will be two versions of his P&L. Adding stored figures up is fine and is all
+the P&L page does: the chart's running total of `monthly_summary`, the all-time totals across
+`yearly_summary`, and the net of the trades listed.
 
-Decided with Rafik on 2026-12-02, before the work started:
+**The one exception is the tracker's $10,000-per-stock figures on the Screener page**
+(shares, value, unrealized profit, realized profit), which `src/pages/screener.py` works out
+from the prices the tracker stored, as the old page did. Rafik agreed on 2026-12-02 to keep
+that for now. Moving it into the tracker, so the page only reads, is future work on the
+screener side.
 
-- Every trade with its dollar amounts being on a public page is fine with him.
-- **He is not attached to Dash.** If it is replaced, the recommendation he was given is
-  Flask with Jinja templates, one stylesheet and a small client-side chart library: Dash
-  already runs on Flask, so the image, gunicorn's `app:server`, the uid and the read-only
-  database all stay as they are, and the pages get plain HTML and CSS to work with. A
-  JavaScript framework with its own build would mean a second image, since the cron jobs
-  run from this one. Settle the choice with him first; it is his call.
-- **Pages display, the nightly jobs compute.** If a page needs a number that is not in a
-  table, say so and let him decide whether a job should store it. Do not recompute profit
-  in a page, or there will be two versions of his P&L.
+### The P&L page (`/`), done 2026-12-02
+
+A row of pills picks the period: All, or one year (the newest year is the default). Then:
+
+1. "Updated ..." line from `pnl_runs`: when the nightly job last finished and whether the
+   positions and cash checks passed. It turns into a warning when the last run found a
+   difference, or when the newest row is over 36 hours old.
+2. Realized P&L for the period, and the running total by month as a chart.
+3. Month tiles with a quarter total at the end of each row. In All, year tiles instead.
+4. A strip of the year's stored stats, including options, dividends and fees. In All, the
+   year-by-year table.
+5. Best and worst closed trades of the period, from `round_trips`.
+6. Open trades at cost. **No current prices and no unrealized profit**: Rafik decided
+   against it.
+7. Closed trades of the period, 50 a page, filtered by symbol and sorted from the URL.
+
+`yearly_stock_pnl` is on no page, on purpose: it books a whole trade in the year it closed,
+so its sums do not match the yearly totals. Filtering the trades by symbol answers the same
+question from `round_trips`.
+
+**`pnl_runs`** is written by `src/pnl/runlog.py` at the end of every nightly run that got
+through all four steps (exit 0 or 3). A run that failed partway writes nothing, which is why
+an old newest row means stale data.
+
+### The Screener page (`/screener`), not reworked yet
+
+It was ported to Flask as it was: tonight's list, the $10K summary, the tracker's open
+positions and its closed trades, in wide tables that scroll sideways on a phone. Rafik wants
+it redone next, and raised that tonight's list and the tracker's open positions are nearly
+the same stocks shown twice (47 listed and 45 held on 2026-12-02). Agree the layout with him
+before building. Past lists are all kept in `screener_list`; he wants a date picker, later.
+
+### Working on it
+
 - **He does not want to review local builds, and he wants the agent to check its own work.**
-  So run it locally anyway, look at your own screenshots at phone and desktop width, and
-  iterate until it is right. Then push, screenshot the live site to confirm, and show him
-  that. One page per push, the P&L page first.
-
-Rules that the rework must keep (see "What keeps the public dashboard harmless"): the site
-is public with no login, the container has no secrets and cannot write the database, it
-runs under gunicorn, and no page may start a process or call a paid API. Open the database
-read-only and on each request, never at import. The real dollar figures being public is his
-choice.
+  Run it locally, look at your own screenshots at phone and desktop width, and iterate until
+  it is right. Then push, screenshot the live site to confirm, and show him that. One page
+  per push.
+- Every trade with its dollar amounts being on a public page is fine with him.
+- Keep the rules in "What keeps the public dashboard harmless": no login, no secrets in the
+  container, no writes, gunicorn, and no page that starts a process or calls a paid API. Open
+  the database read-only and on each request, never at import.
+- Keep it one image. A JavaScript framework with its own build would mean a second image,
+  since the cron jobs run from this one.
 
 To work on it locally, copy the database into the checkout (`*.db` is gitignored) and run
 the app the way the container does:

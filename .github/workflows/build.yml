@@ -18,12 +18,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      # The code under test is plain Python plus requests, at the version the
+      # The code under test is plain Python plus requests and Flask, at the versions the
       # image uses.
       - name: Run tests
         run: |
           python3 -m venv /tmp/venv
-          /tmp/venv/bin/pip install --quiet pytest "$(grep '^requests==' requirements.txt)"
+          /tmp/venv/bin/pip install --quiet pytest "$(grep '^requests==' requirements.txt)" "$(grep '^Flask==' requirements.txt)" "$(grep '^tzdata==' requirements.txt)"
           /tmp/venv/bin/python -m pytest -q
 
   build:

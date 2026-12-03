@@ -2,7 +2,7 @@
 
 Two things that share one SQLite database:
 
-1. **A dashboard** (Dash) showing my trading performance and how the stock screener's picks
+1. **A dashboard** (Flask, server-rendered) showing my trading performance and how the stock screener's picks
    would have done. It only reads the database.
 2. **Two scheduled jobs** that write it:
    - `src/pnl/` (`python -m src.pnl.nightly`) copies fills, fees, dividends and transfers

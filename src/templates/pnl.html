@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% block title %}P&L · SoupTrader{% endblock %}
+{% block main %}
+
+{% if run %}
+<p class="fresh {% if not run.ok or run.stale %}warn{% endif %}">
+  <span class="dot" aria-hidden="true"></span>
+  {% if run.stale %}
+    Last updated {{ run.when }}. The nightly update has not finished since, so newer trades are missing.
+  {% elif run.ok %}
+    Updated {{ run.when }}. Positions and cash match Alpaca.
+  {% else %}
+    Updated {{ run.when }}. The checks against Alpaca found a difference ({{ run.failed | join(', ') }}), so these numbers need a look.
+  {% endif %}
+</p>
+{% endif %}
+
+{% if not period %}
+<p class="empty">There is no trading history in the database yet.</p>
+{% else %}
+
+<nav class="periods" aria-label="Period">
+  <a href="{{ link(period='all', symbol='', sort='newest') }}" {% if period == 'all' %}class="on" aria-current="true"{% endif %}>All</a>
+  {% for year in years %}
+  <a href="{{ link(period=year, symbol='', sort='newest') }}" {% if period == year %}class="on" aria-current="true"{% endif %}>{{ year }}</a>
+  {% endfor %}
+</nav>
+
+<div class="split">
+  <section class="hero">
+    <h1 class="label">Realized P&amp;L · {{ title }}</h1>
+    <p class="big {{ stats.realized_profit | tone }}">{{ stats.realized_profit | money }}</p>
+    <div class="chart" id="chart" role="img"
+         aria-label="Running total of realized profit by month, {{ title }}. The months are listed below."></div>
+    <p class="note">Running total of realized profit, month by month.</p>
+  </section>
+
+  <section>
+    {% if period == 'all' %}
+    <h2>By year</h2>
+    <div class="tiles years">
+      {% for row in yearly %}
+      <a class="tile {{ row.realized_profit | tone }}" href="{{ link(period=row.year, symbol='', sort='newest') }}" title="{{ row.realized_profit | money }}">
+        <span class="tile-name">{{ row.year }}</span>
+        <span class="tile-value">{{ row.realized_profit | whole }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <h2>By month</h2>
+    <div class="tiles months">
+      {% for quarter in quarters %}
+        {% for month in quarter.months %}
+        <div class="tile {{ month.value | tone if month.value is not none else 'future' }}" {% if month.value is not none %}title="{{ month.value | money }}"{% endif %}>
+          <span class="tile-name">{{ month.name }}</span>
+          <span class="tile-value">{{ month.value | whole }}</span>
+        </div>
+        {% endfor %}
+        <div class="tile quarter {{ 'future' if quarter.value is none }}" {% if quarter.value is not none %}title="{{ quarter.value | money }}"{% endif %}>
+          <span class="tile-name">{{ quarter.name }}</span>
+          <span class="tile-value {{ quarter.value | tone }}">{{ quarter.value | whole }}</span>
+        </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<section>
+  <dl class="stats">
+    <div><dt>Trades closed</dt><dd>{{ stats.total_trades_closed }}</dd></div>
+    {% if period != 'all' %}
+    <div><dt>Win rate</dt><dd>{{ stats.win_rate | pct(1, signed=False) }}</dd></div>
+    <div><dt>Avg profit per trade</dt><dd class="{{ stats.avg_profit_per_trade | tone }}">{{ stats.avg_profit_per_trade | money }}</dd></div>
+    <div><dt>Avg days held</dt><dd>{{ stats.avg_trade_duration | number(1) }}</dd></div>
+    <div><dt>Avg position</dt><dd>{{ stats.avg_position_size | money(0, signed=False) }}</dd></div>
+    <div><dt>Avg winner</dt><dd class="{{ stats.avg_winning_return_pct | tone }}">{{ stats.avg_winning_return_pct | pct }}</dd></div>
+    <div><dt>Avg loser</dt><dd class="{{ stats.avg_losing_return_pct | tone }}">{{ stats.avg_losing_return_pct | pct }}</dd></div>
+    {% endif %}
+    <div><dt>Options</dt><dd class="{{ stats.options_profit | tone }}">{{ stats.options_profit | money }}</dd></div>
+    <div><dt>Dividends</dt><dd class="{{ stats.total_dividends | tone }}">{{ stats.total_dividends | money }}</dd></div>
+    <div><dt>Fees</dt><dd class="{{ stats.total_fees | tone }}">{{ stats.total_fees | money }}</dd></div>
+  </dl>
+  <p class="note">Options, dividends and fees are already inside the realized P&amp;L above.</p>
+</section>
+
+{% if period == 'all' %}
+<section>
+  <h2>Year by year</h2>
+  <div class="scroll">
+  <table class="rows grid">
+    <thead><tr>
+      <th>Year</th><th class="num">Realized P&amp;L</th><th class="num">Trades</th><th class="num">Win rate</th>
+      <th class="num">Avg days</th><th class="num">Avg position</th><th class="num">Avg winner</th>
+      <th class="num">Avg loser</th><th class="num">Options</th><th class="num">Dividends</th><th class="num">Fees</th>
+    </tr></thead>
+    <tbody>
+    {% for row in yearly %}
+    <tr>
+      <td><a href="{{ link(period=row.year) }}">{{ row.year }}</a></td>
+      <td class="num {{ row.realized_profit | tone }}">{{ row.realized_profit | money }}</td>
+      <td class="num">{{ row.total_trades_closed }}</td>
+      <td class="num">{{ row.win_rate | pct(1, signed=False) if row.total_trades_closed else '—' }}</td>
+      <td class="num">{{ row.avg_trade_duration | number(1) if row.total_trades_closed else '—' }}</td>
+      <td class="num">{{ row.avg_position_size | money(0, signed=False) if row.total_trades_closed else '—' }}</td>
+      <td class="num">{{ row.avg_winning_return_pct | pct if row.total_trades_closed else '—' }}</td>
+      <td class="num">{{ row.avg_losing_return_pct | pct if row.total_trades_closed else '—' }}</td>
+      <td class="num">{{ row.options_profit | money }}</td>
+      <td class="num">{{ row.total_dividends | money }}</td>
+      <td class="num">{{ row.total_fees | money }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+{% if best or worst %}
+<section>
+  <h2>Best and worst trades · {{ title }}</h2>
+  {% for name, group in (('Gainers', best), ('Losers', worst)) %}
+  {% if group %}
+  <h3 class="label">{{ name }}</h3>
+  <div class="movers">
+    {% for t in group %}
+    <a class="mover" href="{{ link('#trades', symbol=t.symbol) }}">
+      <span class="sym">{{ t.symbol }}</span>
+      <span class="{{ t.realized_pnl | tone }}">{{ t.realized_pnl | money }}</span>
+      <span class="sub">{{ t.return_pct | pct }} · {{ t.closed | day }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endif %}
+
+<section>
+  <h2>Open trades</h2>
+  {% if open_trades %}
+  <table class="rows">
+    <thead><tr>
+      <th>Symbol</th><th class="num wide">Opened</th><th class="num wide">Shares held</th>
+      <th class="num">Cost held</th><th class="num">Realized so far</th>
+    </tr></thead>
+    <tbody>
+    {% for t in open_trades %}
+    <tr>
+      <td><span class="sym">{{ t.symbol }}</span><span class="sub narrow">{{ t.shares_open | shares }} sh · {{ t.opened | day }}</span></td>
+      <td class="num wide">{{ t.opened | day }}</td>
+      <td class="num wide">{{ t.shares_open | shares }}</td>
+      <td class="num">{{ t.open_cost | money(signed=False) }}</td>
+      <td class="num {{ t.realized_pnl | tone }}">{{ t.realized_pnl | money }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">What is held is shown at cost. Nothing here is priced at the market.</p>
+  {% else %}
+  <p class="empty">No open trades.</p>
+  {% endif %}
+</section>
+
+<section id="trades">
+  <h2>Closed trades · {{ title }}</h2>
+  <form class="filters" method="get" action="/#trades">
+    {% if period != years[0] %}<input type="hidden" name="period" value="{{ period }}">{% endif %}
+    <label>Symbol
+      <input type="search" name="symbol" value="{{ symbol }}" placeholder="All" size="8" maxlength="10" autocapitalize="characters" autocomplete="off" spellcheck="false">
+    </label>
+    <label>Sort
+      <select name="sort" data-submit>
+        {% for key, text in sorts %}<option value="{{ key }}" {% if key == sort %}selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Apply</button>
+    {% if symbol %}<a class="clear" href="{{ link('#trades', symbol='') }}">Clear</a>{% endif %}
+  </form>
+  <p class="count">
+    {{ trade_count }} trade{{ '' if trade_count == 1 else 's' }}{% if symbol %} in {{ symbol }}{% endif %},
+    net <span class="{{ trade_net | tone }}">{{ trade_net | money }}</span>
+  </p>
+  {% if trades %}
+  <table class="rows">
+    <thead><tr>
+      <th>Symbol</th><th class="num wide">Opened</th><th class="num wide">Closed</th>
+      <th class="num wide">Days</th><th class="num wide">Cost</th>
+      <th class="num">P&amp;L</th><th class="num wide">Return</th><th class="wide">Broker</th>
+    </tr></thead>
+    <tbody>
+    {% for t in trades %}
+    <tr>
+      <td><span class="sym">{{ t.symbol }}</span><span class="sub narrow">{{ t.closed | day }} · {{ t.days_held }}d · {{ t.cost | money(0, signed=False) }}</span></td>
+      <td class="num wide">{{ t.opened | day }}</td>
+      <td class="num wide">{{ t.closed | day }}</td>
+      <td class="num wide">{{ t.days_held }}</td>
+      <td class="num wide">{{ t.cost | money(signed=False) }}</td>
+      <td class="num {{ t.realized_pnl | tone }}">{{ t.realized_pnl | money }}<span class="sub narrow">{{ t.return_pct | pct }}</span></td>
+      <td class="num wide {{ t.return_pct | tone }}">{{ t.return_pct | pct }}</td>
+      <td class="wide muted">{{ t.platform }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="Pages of trades">
+    {% if page > 1 %}<a href="{{ link('#trades', page=page - 1) }}">← Newer page</a>{% else %}<span></span>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a href="{{ link('#trades', page=page + 1) }}">Next page →</a>{% else %}<span></span>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <p class="empty">No closed trades{% if symbol %} in {{ symbol }}{% endif %} for {{ title | lower if period == 'all' else title }}.</p>
+  {% endif %}
+  <p class="note">A trade runs from the first share bought to the last share sold, and is listed in the year it closed. The totals above count profit on the day each sale happened, so a trade sold across two years adds to both. Options, dividends and fees are in those totals and not in the trade rows.</p>
+</section>
+
+<script type="application/json" id="chart-data">{{ chart | tojson }}</script>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}

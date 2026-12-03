@@ -24,6 +24,15 @@ CREATE TABLE monthly_summary (
     realized_profit REAL
 );
 
+CREATE TABLE pnl_runs (
+    ran_at TEXT PRIMARY KEY,        -- when the run finished, UTC
+    status TEXT NOT NULL,           -- 'ok' or 'needs a look'
+    positions_ok INTEGER NOT NULL,  -- share counts match Alpaca's
+    cash_ok INTEGER NOT NULL,       -- cash adds up to Alpaca's balance
+    matched_ok INTEGER NOT NULL,    -- every sell was matched to shares
+    details TEXT                    -- what the checks reported, one per line
+);
+
 CREATE TABLE quarterly_summary (
     quarter TEXT PRIMARY KEY,
     realized_profit REAL);
