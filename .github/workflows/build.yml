@@ -14,11 +14,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      # The P&L code under test is plain Python, so pytest is all it needs.
+      # The code under test is plain Python plus requests, at the version the
+      # image uses.
       - name: Run tests
         run: |
           python3 -m venv /tmp/venv
-          /tmp/venv/bin/pip install --quiet pytest
+          /tmp/venv/bin/pip install --quiet pytest "$(grep '^requests==' requirements.txt)"
           /tmp/venv/bin/python -m pytest -q
 
   build:

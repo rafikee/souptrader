@@ -220,6 +220,16 @@ run "succeeded" with an empty list; on 2026-09-30 finviz started answering 1.2.0
   raises on any failure and returns an empty frame only when finviz really matched nothing.
 - `main_v2.py` fails the run when fewer than half the finviz tickers have Alpaca data.
 
+**A list with a hole in it is never given to the tracker** (since 2026-12-02). The tracker
+sells whatever is missing from tonight's list, so a stock whose Alpaca price fetch failed, or
+whose sharia lookup could not reach aatinaa, must not read as a stock that dropped off. When
+either happens the run still writes the Google Sheet (with `NOT CHECKED` in the Sharia column
+where the lookup failed), leaves the tracker untouched, and exits non-zero, so the alert
+names the tickers. Run `run-job.sh screener` again once the outage is over; a rerun for the
+same trading day is safe, and until then pending buys and sells just wait. These stay
+separate from a real skip: Alpaca not knowing a symbol, a stock with under 50 days of
+history, and a stock aatinaa does not cover (`UNKNOWN`) are answers, not failures.
+
 When it breaks: check for a newer `finvizfinance` first. The paid fallback is Finviz Elite's
 CSV export, which would be a change inside `fetch_universe` only. Decided on 2026-12-01 not
 to pay for it yet.
@@ -245,8 +255,7 @@ Things about the screener that are known and were left alone:
   have shrunk from about 80 names to a handful and the tracker would have sold the rest.
   What makes v2 "CANSLIM" is the scoring, not the universe.
 - **Sharia status decides what is tracked.** Stocks marked `FAILED` by the aatinaa API are
-  left out. If that API is down every stock comes back `UNKNOWN`, which counts as tracked,
-  so the tracker would buy the normally excluded ones for a day.
+  left out. `UNKNOWN` means aatinaa does not cover the stock, and it is tracked.
 - The Google Sheet is still written with the full list, as before.
 
 ## Where things stand (2026-12-02)
@@ -286,8 +295,8 @@ Not decided yet:
 - Screener ideas from the 2026-12-02 review, none of them decided: use split-adjusted bars
   for scoring (`get_stock_data` uses raw ones, so a stock that split in the last 400 days
   gets broken averages), compare each pick with SPY over the same dates, look at returns by
-  score since the tracker buys the whole list regardless of score, store the market
-  direction per run, and give the sharia call a timeout.
+  score since the tracker buys the whole list regardless of score, and store the market
+  direction per run.
 - Placing real paper orders through Alpaca (`execution_layer_v0_plan.md`). Deferred until
   the tracker has a few months of honest numbers.
 

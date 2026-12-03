@@ -5,7 +5,7 @@ import datetime as dt
 import pandas as pd
 import json
 import os
-from aatinaa import sharia_status
+from aatinaa import ShariaLookupError, sharia_status
 from finviz_source import fetch_universe
 from tracker import alpaca_opens, update_tracker
 import time
@@ -40,13 +40,22 @@ FINVIZ_FILTERS = {
 }
 
 
-def get_stock_data(ticker, start_date, end_date, max_retries=3):
-    """Fetch daily bars from Alpaca. Returns DataFrame with OHLCV or None."""
+class PriceDataError(RuntimeError):
+    pass
+
+
+def get_stock_data(ticker, start_date, end_date, max_retries=4):
+    """Fetch daily bars from Alpaca. Returns a DataFrame with OHLCV.
+
+    Returns None when Alpaca answered and has nothing usable for this ticker:
+    it does not know the symbol, or the stock has fewer than 50 days of
+    history. Raises PriceDataError when Alpaca could not be asked (a dropped
+    connection, a rate limit, a server error) and the retries ran out. The two
+    must stay apart: a stock that is skipped drops off the list, and the
+    tracker sells what drops off the list.
+    """
     for attempt in range(max_retries):
         try:
-            if attempt > 0:
-                time.sleep(0.1)
-
             request = StockBarsRequest(
                 symbol_or_symbols=ticker,
                 timeframe=TimeFrame.Day,
@@ -92,14 +101,17 @@ def get_stock_data(ticker, start_date, end_date, max_retries=3):
 
         except Exception as e:
             msg = str(e)
-            if "not found" in msg.lower() or "404" in msg:
+            # Alpaca refusing the symbol itself (unknown, or spelled a way it
+            # does not accept) is an answer, not an outage. A rejected key
+            # ends up here too, and the caller's "fewer than half the tickers
+            # have data" check is what catches that.
+            status = getattr(e, "status_code", None)
+            refused = status is not None and 400 <= status < 500 and status != 429
+            if refused or "not found" in msg.lower() or "404" in msg:
                 return None
-            wait = 1 * (attempt + 1) if ("rate limit" in msg.lower() or "429" in msg) else 0.5 * (attempt + 1)
-            if attempt < max_retries - 1:
-                time.sleep(wait)
-            else:
-                return None
-    return None
+            if attempt == max_retries - 1:
+                raise PriceDataError(f"{type(e).__name__}: {msg[:200]}") from e
+            time.sleep(2 ** attempt)
 
 
 def check_market_direction(start_date, end_date):
@@ -273,6 +285,11 @@ def main():
         print("No stocks matched the screen today. Sheet left unchanged.")
         return f"No stocks matched. Market: {market_status}"
 
+    # Tickers whose data could not be fetched or scored tonight, with the
+    # reason. Any entry here means the list is incomplete, so the tracker is
+    # not updated: it would read every missing stock as one that dropped off.
+    incomplete = []
+
     # ── Per-stock analysis loop ──
     stock_data = []
     for i, stock in enumerate(stocks):
@@ -325,6 +342,7 @@ def main():
 
         except Exception as e:
             print(f"ERROR: {e}")
+            incomplete.append(f"{ticker}: price data: {e}")
 
     # In July 2026 finviz changed its page and the tickers came back mangled
     # ("AANET" for ANET). Alpaca had no data for them, the run "succeeded" with
@@ -345,8 +363,22 @@ def main():
     output.reset_index(drop=True, inplace=True)
 
     # ── Sharia Check ──
+    sharia_failures = 0
     for idx, row in output.iterrows():
-        output.at[idx, "Sharia"] = sharia_status(row["Ticker"])
+        # After a few failures aatinaa is down, not slow. Stop asking, or 80
+        # stocks times the retries would run into the job's time limit.
+        if sharia_failures >= 3:
+            output.at[idx, "Sharia"] = "NOT CHECKED"
+            continue
+        try:
+            output.at[idx, "Sharia"] = sharia_status(row["Ticker"])
+        except ShariaLookupError as e:
+            sharia_failures += 1
+            output.at[idx, "Sharia"] = "NOT CHECKED"
+            print(f"  {e}")
+            incomplete.append(f"{row['Ticker']}: sharia check: {e}")
+    if sharia_failures >= 3:
+        incomplete.append("aatinaa looks down: the remaining stocks were not checked")
 
     # ── Type casting & rounding ──
     int_cols = {"Score": "int", "Conds Met": "int", "Vol Dry-Up": "int",
@@ -361,6 +393,13 @@ def main():
     # being written, but it does fail the run at the end so it gets noticed.
     tracker_error = None
     try:
+        if incomplete:
+            raise RuntimeError(
+                "Tracker not updated: tonight's list is incomplete, and a missing stock "
+                "would count as dropped and be sold.\n  " + "\n  ".join(incomplete[:8])
+                + (f"\n  ... and {len(incomplete) - 8} more" if len(incomplete) > 8 else "")
+                + "\nThe sheet was still written. Run `run-job.sh screener` again to "
+                "record today's list; a rerun for the same trading day is safe.")
         tracked = output[output['Sharia'] != 'FAILED']
         tickers_data = [
             {'ticker': row['Ticker'], 'price': row['Price'], 'score': row['Score']}
@@ -369,7 +408,7 @@ def main():
         update_tracker(tickers_data, 'v2', run_date, fetch_opens)
     except Exception as e:
         tracker_error = e
-        print(f"[Tracker] Error — could not record run: {e}")
+        print(f"[Tracker] Could not record run: {e}")
 
     # ── Column ordering: key metrics first ──
     priority = ["Ticker", "Company", "Score", "RS", "Price", "Change", "Volume",
