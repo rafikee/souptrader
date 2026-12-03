@@ -2,6 +2,10 @@ name: build-and-deploy
 on:
   push:
     branches: [main]
+    # A commit that only touches documentation changes nothing in the image, so
+    # it does not rebuild or restart the dashboard. workflow_dispatch still can.
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
 
 concurrency:

@@ -9,6 +9,9 @@
 # container gets both, but only for the minute it runs: it is started as uid
 # 1000 (the owner of the data files) with .env mounted in.
 #
+# A job gets its own keys if .env.<job> exists next to .env. The screener only
+# reads prices, so .env.screener holds keys that cannot trade the live account.
+#
 # Exits with the job's exit code, and sends an ntfy alert when that is not 0.
 # Exit code 3 from the nightly P&L job means "it ran, but the data needs a look"
 # (see src/pnl/nightly.py); that alert goes out at normal priority, because it
@@ -32,6 +35,9 @@ case "$JOB" in
   *) echo "usage: $0 alpaca-update|screener" >&2; exit 2 ;;
 esac
 
+ENV_FILE="$BASE/.env"
+[ -f "$BASE/.env.$JOB" ] && ENV_FILE="$BASE/.env.$JOB"
+
 mkdir -p "$BASE/logs"
 LOG="$BASE/logs/$JOB.log"
 OUT="$(mktemp)"
@@ -39,6 +45,7 @@ trap 'rm -f "$OUT"' EXIT
 
 run() {
   echo "===== $JOB started $(date) ====="
+  echo "keys from $(basename "$ENV_FILE")"
   # Coolify already pulls this tag on every deploy. Pulling here as well keeps
   # the jobs current even if a deploy was skipped, and costs nothing when the
   # image has not changed.
@@ -50,7 +57,7 @@ run() {
     -e PYTHONUNBUFFERED=1 \
     -v "$BASE/data:/app/data" \
     -v "$BASE/logs:/app/logs" \
-    -v "$BASE/.env:/app/.env:ro" \
+    -v "$ENV_FILE:/app/.env:ro" \
     "$IMAGE" sh -c "$CMD"
 }
 

@@ -13,6 +13,9 @@ the Pi any more**, so there is nothing to edit there.
 
 ## Dashboard: `git push` to `main` is the deploy
 
+A push that only changes `.md` files does not build or deploy (`paths-ignore` in the
+workflow), so `watch-deploy.sh` will find no run for it.
+
 GitHub Actions builds a `linux/arm64` image on a native arm runner, pushes it to
 `ghcr.io/rafikee/souptrader:latest`, and calls the Coolify API, which pulls the image and
 restarts the container. Moved off Pi-side source builds on 2026-12-01.
@@ -74,8 +77,9 @@ wrapper:
 `/home/rafikee/dev/souptrader/run-job.sh` on the Pi is a hand-installed copy of
 [`pi/run-job.sh`](pi/run-job.sh). After changing it: `scp pi/run-job.sh
 baradapi:dev/souptrader/run-job.sh`. It pulls `:latest`, then runs the job with
-`--user 1000:1000` and these mounted in: `data/`, `logs/` and `.env` (read-only). That is
-the only moment the secrets are inside a container, and it is never the dashboard's container.
+`--user 1000:1000` and these mounted in: `data/`, `logs/` and `.env` (read-only). If
+`.env.<job>` exists next to `.env`, that job gets it instead; the log's second line says
+which file was used. That is the only moment the secrets are inside a container, and it is never the dashboard's container.
 
 ```bash
 ssh baradapi '~/dev/souptrader/run-job.sh screener; echo exit $?'   # run one now (safe to repeat)
@@ -241,6 +245,24 @@ A signal is therefore pending for one day on each side, until the next evening's
 that morning's open from Alpaca (SIP feed, split-adjusted). The run date is the date of the
 last SPY bar, not the clock, so holiday runs and reruns are harmless.
 
+**A tracked stock that stops trading** (acquired, delisted, or renamed so its old symbol has
+no prices) can never get a fill. Once a held or pending stock has had no price for more than
+7 days, the screener run finishes everything else and then exits non-zero naming the ticker
+and its signal id, every evening until the signal is closed by hand. Use the last price it
+really traded at (for an acquisition, the deal price):
+
+```sql
+UPDATE screener_signals
+SET exit_signal_date = COALESCE(exit_signal_date, '<last day it traded>'),
+    exit_date = '<last day it traded>', exit_price = <price>,
+    return_pct = ROUND((<price> - entry_price) / entry_price * 100, 2)
+WHERE id = <signal id>;
+-- or, if it was never bought (entry_date is NULL): DELETE FROM screener_signals WHERE id = <signal id>;
+```
+
+For a rename where the new symbol is back on the list, the tracker has already opened a new
+signal under the new name, so closing the old one at its last price is all there is to do.
+
 Tracking restarted from empty on 2026-12-01 and only covers v2. The old tracker booked every
 exit at the last close where the stock was still on the list, which is the price before the
 drop that took it off. Repriced at next-open, v2's 366 closed signals went from +6.56%
@@ -292,7 +314,10 @@ After changing the live schema, dump it again; the command is at the top of the 
 comes back from restic. It replaced `src/setup_db.py`, which created a schema years out of
 date.
 
-Known and left alone: `src/archive/`, `data/db.py` and `data/upload_csv.py` are dead code.
+Removed on 2026-12-02 as dead: `src/archive/`, `data/db.py`, `data/upload_csv.py`, and the
+`sqlite-web`, `peewee` and `exchange_calendars` packages. Checked the same day: no stock was
+ever held at two brokers at once, so matching lots by symbol across brokers has not merged
+any trades.
 
 ### From 2026-12-01
 

@@ -94,6 +94,17 @@ def alpaca_opens(client):
     return fetch
 
 
+# A stock that is being held, or waiting to be bought or sold, and has had no
+# price for this many days has stopped trading under that symbol: it was
+# acquired, delisted or renamed. Calendar days, so a long weekend is not enough.
+STALE_AFTER_DAYS = 7
+
+
+def _days_between(earlier, later):
+    from datetime import date
+    return (date.fromisoformat(later) - date.fromisoformat(earlier)).days
+
+
 def _first_open_after(bars, date):
     for bar_date, bar_open in bars:
         if bar_date > date:
@@ -104,7 +115,9 @@ def _first_open_after(bars, date):
 def fill_pending(conn, screener_version, fetch_opens):
     """Give pending buys and sells their fill price: the next trading day's open.
 
-    Returns the number of signals still waiting for a price.
+    Returns one sentence for each signal whose stock has stopped having prices
+    (see STALE_AFTER_DAYS). Those can never be filled, so someone has to close
+    them by hand.
     """
     signals = conn.execute('''
     SELECT id, ticker, signal_date, entry_date, entry_price, exit_signal_date
@@ -112,14 +125,24 @@ def fill_pending(conn, screener_version, fetch_opens):
     WHERE screener_version = ? AND exit_date IS NULL
     ''', (screener_version,)).fetchall()
     if not signals:
-        return 0
+        return []
 
     tickers = sorted({s[1] for s in signals})
     opens = fetch_opens(tickers, min(s[2] for s in signals))
+    # The last day the market was open, as far as these prices show.
+    market_day = max((bars[-1][0] for bars in opens.values() if bars), default=None)
 
     bought = sold = waiting = 0
+    stale = []
     for signal_id, ticker, signal_date, entry_date, entry_price, exit_signal_date in signals:
         bars = opens.get(ticker, [])
+
+        last_seen = max(bars[-1][0] if bars else signal_date, signal_date)
+        if market_day and _days_between(last_seen, market_day) > STALE_AFTER_DAYS:
+            state = ("waiting to be bought" if entry_date is None
+                     else "waiting to be sold" if exit_signal_date else "held")
+            stale.append(f"{ticker} ({state}): no price since {last_seen}. It has stopped trading "
+                         f"under that symbol, so signal {signal_id} has to be closed by hand.")
 
         if entry_date is None:
             fill = _first_open_after(bars, signal_date)
@@ -155,7 +178,7 @@ def fill_pending(conn, screener_version, fetch_opens):
 
     conn.commit()
     print(f"[Tracker] {screener_version} | Fills: bought {bought}, sold {sold}, still waiting {waiting}")
-    return waiting
+    return stale
 
 
 def record_list(conn, tickers_data, screener_version, run_date):
@@ -227,8 +250,9 @@ def update_tracker(tickers_data, screener_version, run_date, fetch_opens, db_pat
     try:
         init_tracker_tables(conn)
         fill_error = None
+        stale = []
         try:
-            fill_pending(conn, screener_version, fetch_opens)
+            stale = fill_pending(conn, screener_version, fetch_opens)
         except Exception as e:
             # Still record today's list. Pending fills are retried on the next run.
             conn.rollback()
@@ -239,5 +263,11 @@ def update_tracker(tickers_data, screener_version, run_date, fetch_opens, db_pat
 
         if fill_error is not None:
             raise fill_error
+        if stale:
+            # Raised last, after everything else is recorded, so the alert
+            # repeats each evening until the signal is closed.
+            raise RuntimeError(
+                "The tracker is up to date, but it holds stocks that no longer trade:\n  "
+                + "\n  ".join(stale) + "\nSee CLAUDE.md, 'A tracked stock that stops trading'.")
     finally:
         conn.close()
