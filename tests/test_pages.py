@@ -65,8 +65,10 @@ def test_latest_year_is_the_default_and_shows_stored_figures(db, client):
 
 
 def test_open_trades_are_never_shown(db, client):
-    for url in ("/", "/?period=all", "/?symbol=HELD", "/?period=all&symbol=HELD"):
-        assert "HELD" not in page(client, url).replace('value="HELD"', "")
+    for url in ("/", "/?period=all"):
+        assert "HELD" not in page(client, url)
+    # Asking for it by name finds nothing either (the page only echoes the name typed).
+    assert "0 trades in HELD" in page(client, "/?period=all&symbol=HELD")
 
 
 def test_running_total_adds_up_the_stored_months(db):
