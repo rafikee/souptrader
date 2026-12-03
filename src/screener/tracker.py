@@ -63,8 +63,15 @@ def alpaca_opens(client):
     """Build the price lookup the tracker uses, on top of an Alpaca data client.
 
     The returned function takes (tickers, start_date) and gives back
-    {ticker: [(date, open), ...]} in date order. Prices are split-adjusted, so a
-    position that is held through a stock split still shows the right return.
+    {ticker: [(date, open), ...]} in date order.
+
+    Prices are adjusted for splits, spin-offs and dividends, so the return on a
+    position is what a holder would really have made. Without the spin-off
+    adjustment a position held through one shows a loss that never happened:
+    the parent's price falls by the value of the shares handed out (MOD's
+    earlier prices are 8.6% lower once its 2026-10-02 spin-off of THRM is
+    counted). Dividends come along with it, since Alpaca offers spin-offs only
+    as part of "all"; that makes the returns total returns.
     """
     from datetime import datetime
     from alpaca.data.enums import Adjustment, DataFeed
@@ -82,7 +89,7 @@ def alpaca_opens(client):
                 symbol_or_symbols=chunk,
                 timeframe=TimeFrame.Day,
                 start=start,
-                adjustment=Adjustment.SPLIT,
+                adjustment=Adjustment.ALL,
                 feed=DataFeed.SIP,
             ))
             for ticker, items in bars.data.items():
@@ -155,11 +162,12 @@ def fill_pending(conn, screener_version, fetch_opens):
                 (entry_date, entry_price, signal_id))
             bought += 1
         else:
-            # After a split the adjusted open on the entry date changes. Keep the
-            # stored entry price in the same terms as today's prices.
+            # After a split, a spin-off or a dividend the adjusted open on the
+            # entry date changes. Keep the stored entry price in the same terms
+            # as today's prices.
             adjusted = next((o for d, o in bars if d == entry_date), None)
             if adjusted and entry_price and abs(adjusted - entry_price) / entry_price > 0.001:
-                print(f"[Tracker] {ticker}: entry price {entry_price} -> {adjusted} (split adjustment)")
+                print(f"[Tracker] {ticker}: entry price {entry_price} -> {adjusted} (adjusted for a split, spin-off or dividend)")
                 entry_price = adjusted
                 conn.execute('UPDATE screener_signals SET entry_price = ? WHERE id = ?',
                              (entry_price, signal_id))

@@ -248,7 +248,9 @@ to pay for it yet.
 (`src/screener/tracker.py`). The screener runs after the close, so a stock is bought at the
 next open after it first appears on the list and sold at the next open after it drops off.
 A signal is therefore pending for one day on each side, until the next evening's run reads
-that morning's open from Alpaca (SIP feed, split-adjusted). The run date is the date of the
+that morning's open from Alpaca (SIP feed, adjusted for splits, spin-offs and dividends
+since 2026-12-02, so returns are total returns and an open position's entry price moves down
+slightly when its stock pays a dividend; closed trades are never repriced). The run date is the date of the
 last SPY bar, not the clock, so holiday runs and reruns are harmless.
 
 **A tracked stock that stops trading** (acquired, delisted, or renamed so its old symbol has
