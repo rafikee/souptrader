@@ -58,10 +58,15 @@ def page(client, url):
 def test_latest_year_is_the_default_and_shows_stored_figures(db, client):
     html = page(client, "/")
     assert "Realized P&amp;L · 2026" in html and "+$250.10" in html
-    assert "WIN" in html and "LOSE" in html and "HELD" in html
+    assert "WIN" in html and "LOSE" in html
     assert "OLD" not in html                        # closed in 2025
     assert "2 trades" in html and "+$250.50" in html  # net of the two rows listed
     assert "-0.40" in html                          # a month under a dollar keeps its cents
+
+
+def test_open_trades_are_never_shown(db, client):
+    for url in ("/", "/?period=all", "/?symbol=HELD", "/?period=all&symbol=HELD"):
+        assert "HELD" not in page(client, url).replace('value="HELD"', "")
 
 
 def test_running_total_adds_up_the_stored_months(db):

@@ -2,6 +2,9 @@
 wrote (src/pnl/). The only arithmetic here is adding stored figures up: a
 running total for the chart, and totals across years or across the trades
 listed. Profit itself is never worked out in a page.
+
+Only closed trades are read. What is held right now is private: no query here
+may select round_trips rows with status 'open'.
 """
 
 import re
@@ -133,9 +136,6 @@ def load(conn, args):
     page = min(max(int(page), 1), pages) if page.isdigit() else 1
     trades = closed_trades(SORTS[sort][1], PAGE_SIZE, extra, extra_args, (page - 1) * PAGE_SIZE)
 
-    open_trades = [dict(row) for row in conn.execute(
-        "SELECT * FROM round_trips WHERE status = 'open' ORDER BY opened, id")]
-
     current = {"period": period, "symbol": symbol, "sort": sort, "page": page}
 
     def link(anchor="", **changes):
@@ -150,7 +150,7 @@ def load(conn, args):
     context.update(
         years=list(reversed(years)), period=period, title=title, stats=stats, chart=chart,
         quarters=quarters, yearly=list(reversed(yearly)), best=best, worst=worst,
-        open_trades=open_trades, trades=trades, trade_count=count, trade_net=round(net, 2),
+        trades=trades, trade_count=count, trade_net=round(net, 2),
         symbol=symbol, sort=sort, sorts=[(key, label) for key, (label, _) in SORTS.items()],
         page=page, pages=pages, link=link,
     )

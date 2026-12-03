@@ -136,32 +136,6 @@
 </section>
 {% endif %}
 
-<section>
-  <h2>Open trades</h2>
-  {% if open_trades %}
-  <table class="rows">
-    <thead><tr>
-      <th>Symbol</th><th class="num wide">Opened</th><th class="num wide">Shares held</th>
-      <th class="num">Cost held</th><th class="num">Realized so far</th>
-    </tr></thead>
-    <tbody>
-    {% for t in open_trades %}
-    <tr>
-      <td><span class="sym">{{ t.symbol }}</span><span class="sub narrow">{{ t.shares_open | shares }} sh · {{ t.opened | day }}</span></td>
-      <td class="num wide">{{ t.opened | day }}</td>
-      <td class="num wide">{{ t.shares_open | shares }}</td>
-      <td class="num">{{ t.open_cost | money(signed=False) }}</td>
-      <td class="num {{ t.realized_pnl | tone }}">{{ t.realized_pnl | money }}</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  <p class="note">What is held is shown at cost. Nothing here is priced at the market.</p>
-  {% else %}
-  <p class="empty">No open trades.</p>
-  {% endif %}
-</section>
-
 <section id="trades">
   <h2>Closed trades · {{ title }}</h2>
   <form class="filters" method="get" action="/#trades">
