@@ -302,9 +302,10 @@ no longer truncated), 2025-08 +187.88 (ALAB), 2025-09 +2.81 and 2026-06 +1.88 (d
 and 2026-12 (new trades).
 
 Rafik's order of work, set that day: P&L accuracy first, the screener second because he is
-still iterating on the ideas there, and **the dashboard UI last**. The UI has not been
-touched yet: nothing on the page shows `round_trips`, open positions or a "data through"
-date, and it has no charts.
+still iterating on the ideas there, and **the dashboard UI last**. An independent audit the
+same evening led to the cash check, the incomplete-list rule, paper keys for the screener,
+`schema.sql`, the tracker's tests and the website replacing the Google Sheet. The data side
+is settled enough for the UI work to start.
 
 **`schema.sql` is the live database's schema**, dumped from the Pi on 2026-12-02. The tests
 build their databases from it, and `tests/test_schema.py` fails if a `CREATE TABLE IF NOT
@@ -357,6 +358,50 @@ Left on the Pi on purpose, all in `/home/rafikee`:
 The old source-build Coolify app (`r92l6cqttqj95to12h0jiv0x`), its image and the GitHub push
 webhook that fed it were all deleted on 2026-12-01. If that UUID shows up anywhere, it is a
 stale reference.
+
+## The UI rework (not started)
+
+Rafik wants the whole dashboard UI redone, and said on 2026-12-02 that he will probably give
+it to a separate session. Agree on what each page shows with him before building; he works
+step by step. What exists now is two pages built at different times with inline styles:
+
+- `/` (`src/pages/live.py`): three tables of realized profit by month, quarter and year, read
+  from `monthly_summary`, `quarterly_summary` and `yearly_summary`.
+- `/screener-performance` (`src/pages/screener_performance.py`): tonight's list from
+  `screener_list` and `screener_runs` (through `screener_list.load_latest`), then the
+  tracker's open and closed positions from `screener_signals` and `screener_tracker`.
+
+Data that is in the database and on no page yet:
+
+- `round_trips`: one row per trade, open ones included, with realized profit, return, days
+  held and what the open shares cost. This is the per-trade view he asked the P&L work for.
+- Open positions and unrealized profit. The database has cost and share counts, not current
+  prices; the dashboard has no keys, so prices would have to be stored by the nightly job.
+- A "data through" date for the P&L side. Nothing records when the nightly job last ran;
+  the newest `filled_time` in `trades` is the nearest thing.
+- Past screener lists. Every night is kept in `screener_list`; he wants a date picker, later.
+- `yearly_stock_pnl`: profit per stock per year. It books a whole trade in the year it
+  closed and leaves out open trades, while the yearly totals book sell by sell. Decide with
+  him which he wants to see before showing it.
+- There are no charts anywhere.
+
+Rules that the rework must keep (see "What keeps the public dashboard harmless"): the site
+is public with no login, the container has no secrets and cannot write the database, it
+runs under gunicorn, and no page may start a process or call a paid API. Open the database
+read-only and on each request, never at import. The real dollar figures being public is his
+choice.
+
+To work on it locally, copy the database into the checkout (`*.db` is gitignored) and run
+the app the way the container does:
+
+```bash
+scp baradapi:dev/souptrader/data/souptrader.db data/souptrader.db
+uv run --with-requirements requirements.txt gunicorn --chdir src --bind 127.0.0.1:8061 app:server
+```
+
+Delete the copy afterwards. `uv run --with playwright` with `channel="chrome"` can take
+screenshots through the Chrome installed on the Mac mini. Every deploy has a gap of about ten
+seconds while Coolify swaps containers, so a 502 right after a push is not a failure.
 
 ## Design docs
 
