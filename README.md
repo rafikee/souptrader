@@ -10,7 +10,7 @@ Two things that share one SQLite database:
      checks that the database holds the same positions and the same cash Alpaca does.
    - `src/screener/main_v2.py` runs a CANSLIM-style screen every weekday evening. finviz
      supplies the list of stocks that pass the fundamental filters, Alpaca supplies the price
-     history used to score them, and the result goes to a Google Sheet.
+     history used to score them, and the scored list is stored for the dashboard to show.
 
 ## How screener performance is measured
 
@@ -32,8 +32,7 @@ Everything runs from one container image, built by GitHub Actions on every push 
 The dashboard is that image's default command. The jobs run the same image with the database
 directory and the credentials mounted in; `pi/run-job.sh` is the cron wrapper that does it.
 
-The jobs need a `.env` with `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`, and the screener
-needs a Google service account key at `src/screener/service_account.json`. Neither is in the
+The jobs need a `.env` with `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`. It is not in the
 repository or the image.
 
 `CLAUDE.md` has the deployment details.

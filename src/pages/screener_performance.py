@@ -5,6 +5,12 @@ import sqlite3
 import os
 from datetime import datetime
 
+from dash.dash_table import FormatTemplate
+from dash.dash_table.Format import Format, Scheme, Sign
+
+# src/ is on the path (gunicorn --chdir src), so this is src/screener/screener_list.py.
+from screener.screener_list import load_latest
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DB_PATH = os.path.join(PROJECT_ROOT, 'data', 'souptrader.db')
 
@@ -237,10 +243,164 @@ def _format_closed_table(df):
     )
 
 
+# ── Tonight's list ──
+
+SHARIA_LABELS = {
+    'COMPLIANT': "Compliant", 'QUESTIONABLE': "Questionable", 'FAILED': "Failed",
+    'UNKNOWN': "Unknown", 'NOT CHECKED': "Not checked",
+}
+FAILED_LABEL = SHARIA_LABELS['FAILED']
+
+
+def _load_list():
+    try:
+        conn = _conn()
+        try:
+            return load_latest(conn, VERSION)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None, []
+
+
+def _list_header(run, rows):
+    day = datetime.strptime(run['run_date'], '%Y-%m-%d').strftime('%A %-d %B %Y')
+    failed = sum(1 for r in rows if r['sharia'] == 'FAILED')
+    parts = [
+        html.Span(f"List for {day}", style={'fontWeight': 'bold'}),
+        html.Span(f"  ·  Market: {(run['market_status'] or 'unknown').capitalize()}"),
+        html.Span(f"  ·  {len(rows) - failed} stocks, and {failed} more that fail the sharia check"),
+    ]
+    children = [html.P(parts, style={'textAlign': 'center', 'color': '#2c3e50', 'marginBottom': '8px'})]
+    if run.get('note'):
+        children.append(html.P(
+            f"This list is incomplete. {run['note']}",
+            style={'textAlign': 'center', 'color': '#b9770e', 'backgroundColor': '#fef5e7',
+                   'padding': '8px', 'borderRadius': '6px', 'maxWidth': '900px',
+                   'margin': '0 auto 10px', 'fontSize': '13px'}))
+    return children
+
+
+def _list_table(rows, show_failed):
+    if not show_failed:
+        rows = [r for r in rows if r['sharia'] != 'FAILED']
+    if not rows:
+        return html.P("No stocks on the list.", style={'textAlign': 'center', 'color': '#95a5a6'})
+
+    data = [{
+        'New': "NEW" if r['is_new'] else "",
+        'Ticker': r['ticker'],
+        'Company': r['company'],
+        'Sector': r['sector'],
+        'Score': r['score'],
+        'RS': r['rs'],
+        'Price': r['price'],
+        'Change': r['change'],
+        'Volume (M)': r['volume'] / 1e6 if r['volume'] is not None else None,
+        'Mkt Cap ($B)': r['market_cap'] / 1e9 if r['market_cap'] is not None else None,
+        'Vol Ratio': r['vol_ratio'],
+        'Base Depth %': r['base_depth'],
+        'Tightness': r['tightness'],
+        'Sharia': SHARIA_LABELS.get(r['sharia'], r['sharia']),
+        'Days on list': r['days_on_list'],
+    } for r in rows]
+
+    def number(name, fmt):
+        return {"name": name, "id": name, "type": "numeric", "format": fmt}
+
+    fixed = lambda places: Format(precision=places, scheme=Scheme.fixed)
+    columns = [
+        {"name": "", "id": "New"},
+        {"name": "Ticker", "id": "Ticker"},
+        {"name": "Company", "id": "Company"},
+        {"name": "Sector", "id": "Sector"},
+        number("Score", fixed(0)),
+        number("RS", fixed(1)),
+        number("Price", FormatTemplate.money(2)),
+        number("Change", FormatTemplate.percentage(2).sign(Sign.positive)),
+        number("Volume (M)", fixed(1)),
+        number("Mkt Cap ($B)", fixed(1)),
+        number("Vol Ratio", fixed(2)),
+        number("Base Depth %", fixed(1)),
+        number("Tightness", fixed(2)),
+        {"name": "Sharia", "id": "Sharia"},
+        number("Days on list", fixed(0)),
+    ]
+
+    is_failed = f'{{Sharia}} = "{FAILED_LABEL}"'
+    return dash_table.DataTable(
+        columns=columns,
+        data=data,
+        style_table=TABLE_STYLE,
+        style_cell=CELL_STYLE,
+        style_header=HEADER_STYLE,
+        style_cell_conditional=[
+            {'if': {'column_id': c}, 'textAlign': 'left'} for c in ('Company', 'Sector')
+        ] + [{'if': {'column_id': 'Ticker'}, 'fontWeight': 'bold'}],
+        style_data_conditional=[
+            {'if': {'column_id': 'New'}, 'color': '#27ae60', 'fontWeight': 'bold', 'fontSize': '11px'},
+            {'if': {'filter_query': '{Change} > 0', 'column_id': 'Change'}, 'color': '#27ae60'},
+            {'if': {'filter_query': '{Change} < 0', 'column_id': 'Change'}, 'color': '#e74c3c'},
+            {'if': {'filter_query': '{Sharia} = "Questionable"', 'column_id': 'Sharia'},
+             'color': '#b9770e', 'fontWeight': 'bold'},
+            # Stocks that fail the sharia check: the whole row is washed out and
+            # struck through in the ticker, so it cannot be taken for a pick.
+            {'if': {'filter_query': is_failed}, 'backgroundColor': '#fdf1f0', 'color': '#a6acaf'},
+            {'if': {'filter_query': is_failed, 'column_id': 'Ticker'}, 'textDecoration': 'line-through'},
+            {'if': {'filter_query': is_failed, 'column_id': 'Change'}, 'color': '#a6acaf'},
+            {'if': {'filter_query': is_failed, 'column_id': 'Sharia'},
+             'color': '#c0392b', 'fontWeight': 'bold'},
+        ],
+        sort_action='native',
+        page_size=100,
+    )
+
+
+TOGGLE_STYLE = {
+    'padding': '7px 16px', 'borderRadius': '18px', 'border': '1px solid #c0392b',
+    'backgroundColor': '#fff', 'color': '#c0392b', 'cursor': 'pointer', 'fontSize': '13px',
+}
+TOGGLE_ON_STYLE = {**TOGGLE_STYLE, 'backgroundColor': '#c0392b', 'color': '#fff'}
+
+
+@callback(
+    Output('sl-header', 'children'),
+    Output('sl-table', 'children'),
+    Output('sl-toggle', 'children'),
+    Output('sl-toggle', 'style'),
+    Input('sl-toggle', 'n_clicks'),
+)
+def update_list(n_clicks):
+    show_failed = bool(n_clicks) and n_clicks % 2 == 1
+    run, rows = _load_list()
+    if run is None:
+        return (html.P("The screener has not stored a list yet.",
+                       style={'textAlign': 'center', 'color': '#95a5a6'}),
+                None, "", {'display': 'none'})
+    failed = sum(1 for r in rows if r['sharia'] == 'FAILED')
+    if not failed:
+        label, style = "", {'display': 'none'}
+    elif show_failed:
+        label, style = f"Hide the {failed} that fail the sharia check", TOGGLE_ON_STYLE
+    else:
+        label, style = f"Show the {failed} that fail the sharia check", TOGGLE_STYLE
+    return _list_header(run, rows), _list_table(rows, show_failed), label, style
+
+
 def create_layout():
     return html.Div([
-        html.H2("Screener Performance",
+        html.H2("Screener",
                  style={'textAlign': 'center', 'marginBottom': '10px', 'color': '#2c3e50'}),
+
+        html.H3("Tonight's List", style={'textAlign': 'center', 'color': '#2c3e50'}),
+        html.Div(id='sl-header'),
+        html.Div(html.Button(id='sl-toggle', n_clicks=0, style={'display': 'none'}),
+                 style={'textAlign': 'center', 'marginBottom': '12px'}),
+        html.Div(id='sl-table'),
+
+        html.Hr(style={'margin': '40px 0'}),
+
+        html.H3("How the Picks Have Done", style={'textAlign': 'center', 'color': '#2c3e50'}),
         html.P("A hypothetical $10K in every stock the CANSLIM screener lists.",
                style={'textAlign': 'center', 'color': '#7f8c8d', 'marginBottom': '6px'}),
         html.P("The screener runs after the market closes, so a stock is bought at the next "

@@ -7,7 +7,7 @@
 #
 # The dashboard container has no secrets and cannot write the database. A job
 # container gets both, but only for the minute it runs: it is started as uid
-# 1000 (the owner of the data files) with .env and the Google key mounted in.
+# 1000 (the owner of the data files) with .env mounted in.
 #
 # Exits with the job's exit code, and sends an ntfy alert when that is not 0.
 # Exit code 3 from the nightly P&L job means "it ran, but the data needs a look"
@@ -51,7 +51,6 @@ run() {
     -v "$BASE/data:/app/data" \
     -v "$BASE/logs:/app/logs" \
     -v "$BASE/.env:/app/.env:ro" \
-    -v "$BASE/service_account.json:/app/src/screener/service_account.json:ro" \
     "$IMAGE" sh -c "$CMD"
 }
 

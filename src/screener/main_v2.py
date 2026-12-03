@@ -1,13 +1,12 @@
-import gspread
-from oauth2client.service_account import ServiceAccountCredentials
-from gspread_dataframe import set_with_dataframe
 import datetime as dt
 import pandas as pd
 import json
 import os
+import sqlite3
 from aatinaa import ShariaLookupError, sharia_status
 from finviz_source import fetch_universe
-from tracker import alpaca_opens, update_tracker
+from screener_list import save_list
+from tracker import DB_PATH, alpaca_opens, update_tracker
 import time
 from alpaca.data import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
@@ -238,24 +237,16 @@ def compute_scores(output):
     return output
 
 
-def col_to_letter(col_num):
-    """1-based column number -> spreadsheet letter (A, B, ... Z, AA, AB, ...)."""
-    result = ""
-    while col_num > 0:
-        col_num, remainder = divmod(col_num - 1, 26)
-        result = chr(65 + remainder) + result
-    return result
+def store_list(rows, run_date, market_status, note=None):
+    """Save tonight's full list, which is what the website shows."""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        save_list(conn, rows, 'v2', run_date, market_status, note)
+    finally:
+        conn.close()
 
 
 def main():
-    with open("src/screener/service_account.json") as f:
-        sa_json = json.load(f)
-
-    creds = ServiceAccountCredentials.from_json_keyfile_dict(
-        sa_json,
-        ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"],
-    )
-
     now = dt.datetime.now()
     start = now - dt.timedelta(days=400)
 
@@ -281,8 +272,9 @@ def main():
 
     if not stocks:
         # finviz answered and nothing matched: every open position gets sold.
+        store_list([], run_date, market_status)
         update_tracker([], 'v2', run_date, fetch_opens)
-        print("No stocks matched the screen today. Sheet left unchanged.")
+        print("No stocks matched the screen today.")
         return f"No stocks matched. Market: {market_status}"
 
     # Tickers whose data could not be fetched or scored tonight, with the
@@ -389,113 +381,34 @@ def main():
 
     print(f"Sharia: {output['Sharia'].value_counts().to_dict()}")
 
-    # Record results in the tracker. A failure here must not stop the sheet from
-    # being written, but it does fail the run at the end so it gets noticed.
-    tracker_error = None
-    try:
-        if incomplete:
-            raise RuntimeError(
-                "Tracker not updated: tonight's list is incomplete, and a missing stock "
-                "would count as dropped and be sold.\n  " + "\n  ".join(incomplete[:8])
-                + (f"\n  ... and {len(incomplete) - 8} more" if len(incomplete) > 8 else "")
-                + "\nThe sheet was still written. Run `run-job.sh screener` again to "
-                "record today's list; a rerun for the same trading day is safe.")
-        tracked = output[output['Sharia'] != 'FAILED']
-        tickers_data = [
-            {'ticker': row['Ticker'], 'price': row['Price'], 'score': row['Score']}
-            for _, row in tracked.iterrows()
-        ]
-        update_tracker(tickers_data, 'v2', run_date, fetch_opens)
-    except Exception as e:
-        tracker_error = e
-        print(f"[Tracker] Could not record run: {e}")
+    # ── Store the full list ──
+    # This is what the website shows, so it is saved even when the list is
+    # incomplete; the note then says what is missing. The frame goes through
+    # JSON to turn numpy values into plain ones sqlite accepts.
+    problem = None
+    if incomplete:
+        problem = ("Tonight's list is incomplete:\n  " + "\n  ".join(incomplete[:8])
+                   + (f"\n  ... and {len(incomplete) - 8} more" if len(incomplete) > 8 else ""))
+    store_list(json.loads(output.to_json(orient="records")), run_date, market_status,
+               note="; ".join(incomplete[:8]) if incomplete else None)
+    print(f"Stored {len(output)} stocks for {run_date}.")
 
-    # ── Column ordering: key metrics first ──
-    priority = ["Ticker", "Company", "Score", "RS", "Price", "Change", "Volume",
-                "Vol Ratio", "Base Depth %", "Tightness", "Sector", "Industry",
-                "Market Cap", "Country", "Sharia"]
-    hidden = ["Vol Dry-Up", "Vol Surge", "Near Pivot", "Conds Met"]
-    ordered = [c for c in priority if c in output.columns]
-    remaining = [c for c in output.columns if c not in ordered and c not in hidden]
-    output = output[ordered + remaining + [c for c in hidden if c in output.columns]]
+    # ── Tracker ──
+    # Never given an incomplete list: it would read every missing stock as one
+    # that dropped off, and sell it.
+    if problem is not None:
+        raise RuntimeError(
+            problem + "\nThe list was stored for the website, but the tracker was not updated: "
+            "a missing stock would count as dropped and be sold.\nRun `run-job.sh screener` "
+            "again to record today's list; a rerun for the same trading day is safe.")
 
-    # ── Write to Google Sheet (CANSLIM tab) ──
-    # Named after the trading day the list is for, not the moment it was written.
-    tab_title = f"CANSLIM {dt.datetime.strptime(run_date, '%Y-%m-%d').strftime('%m-%d-%Y')}"
+    tracked = output[output['Sharia'] != 'FAILED']
+    update_tracker(
+        [{'ticker': row['Ticker'], 'price': row['Price'], 'score': row['Score']}
+         for _, row in tracked.iterrows()],
+        'v2', run_date, fetch_opens)
 
-    gc = gspread.authorize(creds)
-    gs = gc.open("Stock Screener")
-
-    for ws in gs.worksheets():
-        if "CANSLIM" in ws.title:
-            gs.del_worksheet(ws)
-
-    sheet = gs.add_worksheet(title=tab_title, rows=1, cols=1)
-
-    set_with_dataframe(
-        worksheet=sheet,
-        dataframe=output,
-        include_index=False,
-        include_column_header=True,
-        resize=True,
-    )
-
-    col_count = len(output.columns)
-    first_row = f"A1:{col_to_letter(col_count)}1"
-
-    # Market direction note below data
-    status_row = len(output) + 3
-    sheet.add_rows(3)
-    sheet.update_cell(status_row, 1, f"Market Direction: {market_status}")
-    sheet.format(f"A{status_row}", {"textFormat": {"bold": True, "fontSize": 11}})
-
-    # Green header to distinguish from v1's blue
-    sheet.format(first_row, {
-        "backgroundColor": {"red": 200 / 255, "green": 240 / 255, "blue": 200 / 255},
-        "horizontalAlignment": "CENTER",
-        "textFormat": {"fontSize": 12, "bold": True},
-    })
-
-    # Number formatting
-    for col_name, fmt in [
-        ("Change", {"numberFormat": {"type": "PERCENT"}}),
-        ("Market Cap", {"numberFormat": {"type": "NUMBER", "pattern": '0,,"M"'}}),
-        ("Price", {"numberFormat": {"type": "CURRENCY"}}),
-        ("Volume", {"numberFormat": {"type": "NUMBER", "pattern": '0.0,,"M"'}}),
-    ]:
-        cell = sheet.find(col_name)
-        if cell:
-            letter = col_to_letter(cell.col)
-            sheet.format(f"{letter}:{letter}", fmt)
-
-    # Filter (hide FAILED sharia) and sort by Score
-    score_cell = sheet.find("Score")
-    sharia_cell = sheet.find("Sharia")
-
-    if score_cell and sharia_cell:
-        gs.batch_update({"requests": [{"setBasicFilter": {"filter": {
-            "range": {"sheetId": sheet.id},
-            "filterSpecs": [{
-                "filterCriteria": {"hiddenValues": ["FAILED"]},
-                "columnIndex": sharia_cell.col - 1,
-            }],
-            "sortSpecs": [{
-                "sortOrder": "DESCENDING",
-                "dimensionIndex": score_cell.col - 1,
-            }],
-        }}}]})
-
-    # Hide detail columns
-    for col_name in hidden:
-        cell = sheet.find(col_name)
-        if cell:
-            sheet.hide_columns(cell.col - 1, cell.col)
-
-    sheet.columns_auto_resize(0, col_count)
-
-    print(f"\nDone! Tab '{tab_title}' created. Market: {market_status}")
-    if tracker_error is not None:
-        raise tracker_error
+    print(f"\nDone. Market: {market_status}")
     return f"CANSLIM v2 complete. Market: {market_status}"
 
 

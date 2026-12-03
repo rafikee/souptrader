@@ -45,7 +45,7 @@ The deploy call in `.github/workflows/build.yml` is a **POST**. Coolify 4.7 answ
 The site is open to anyone, so the container is built so that it cannot do damage. Keep all
 four of these true:
 
-- **No secrets in the container.** No `.env`, no `service_account.json`, no API keys in
+- **No secrets in the container.** No `.env`, no API keys in
   Coolify env vars. The Alpaca keys are for the live account. The dashboard only reads the
   database and needs none of them.
 - **It cannot write the database.** Coolify mounts have no read-only option, so this is done
@@ -69,14 +69,13 @@ wrapper:
 | When | Command | What it does |
 |---|---|---|
 | 01:00 daily | `run-job.sh alpaca-update` | `python -m src.pnl.nightly`: copies new fills, fees, dividends and transfers from Alpaca, rebuilds the summary tables and the trade table, then checks the positions and the cash against Alpaca |
-| 17:05 Mon–Fri | `run-job.sh screener` | `src/screener/main_v2.py`: CANSLIM screen → Google Sheet + tracker tables |
+| 17:05 Mon–Fri | `run-job.sh screener` | `src/screener/main_v2.py`: CANSLIM screen → the list the website shows + tracker tables |
 
 `/home/rafikee/dev/souptrader/run-job.sh` on the Pi is a hand-installed copy of
 [`pi/run-job.sh`](pi/run-job.sh). After changing it: `scp pi/run-job.sh
 baradapi:dev/souptrader/run-job.sh`. It pulls `:latest`, then runs the job with
-`--user 1000:1000` and these mounted in: `data/`, `logs/`, `.env` (read-only) and
-`service_account.json` (read-only). That is the only moment the secrets are inside a
-container, and it is never the dashboard's container.
+`--user 1000:1000` and these mounted in: `data/`, `logs/` and `.env` (read-only). That is
+the only moment the secrets are inside a container, and it is never the dashboard's container.
 
 ```bash
 ssh baradapi '~/dev/souptrader/run-job.sh screener; echo exit $?'   # run one now (safe to repeat)
@@ -102,7 +101,8 @@ URL is in `~/.config/souptrader/kuma-push-url-alpaca-update` on the Pi; the wrap
 pings. The screener has no such monitor, on purpose: it only runs on weekdays.
 
 `~/dev/souptrader` on the Pi is a plain directory, and these exist only there: `data/souptrader.db`,
-`.env` (live Alpaca keys), `service_account.json` (Google Sheets), `logs/`. The Pi's nightly
+`.env` (live Alpaca keys), `logs/`, and `service_account.json` (the Google key the screener
+used until 2026-12-02; nothing mounts it any more). The Pi's nightly
 restic backup covers `/home/rafikee/dev`, so they are backed up.
 
 ## The P&L job
@@ -223,9 +223,9 @@ run "succeeded" with an empty list; on 2026-09-30 finviz started answering 1.2.0
 **A list with a hole in it is never given to the tracker** (since 2026-12-02). The tracker
 sells whatever is missing from tonight's list, so a stock whose Alpaca price fetch failed, or
 whose sharia lookup could not reach aatinaa, must not read as a stock that dropped off. When
-either happens the run still writes the Google Sheet (with `NOT CHECKED` in the Sharia column
-where the lookup failed), leaves the tracker untouched, and exits non-zero, so the alert
-names the tickers. Run `run-job.sh screener` again once the outage is over; a rerun for the
+either happens the run still stores the list for the website (with `NOT CHECKED` as the
+sharia status where the lookup failed, and a note the page shows above the table), leaves the
+tracker untouched, and exits non-zero, so the alert names the tickers. Run `run-job.sh screener` again once the outage is over; a rerun for the
 same trading day is safe, and until then pending buys and sells just wait. These stay
 separate from a real skip: Alpaca not knowing a symbol, a stock with under 50 days of
 history, and a stock aatinaa does not cover (`UNKNOWN`) are answers, not failures.
@@ -256,7 +256,17 @@ Things about the screener that are known and were left alone:
   What makes v2 "CANSLIM" is the scoring, not the universe.
 - **Sharia status decides what is tracked.** Stocks marked `FAILED` by the aatinaa API are
   left out. `UNKNOWN` means aatinaa does not cover the stock, and it is tracked.
-- The Google Sheet is still written with the full list, as before.
+
+**The website replaced the Google Sheet on 2026-12-02.** The screener no longer writes the
+"Stock Screener" spreadsheet; Rafik keeps the spreadsheet itself as an archive, so do not
+delete it. `src/screener/screener_list.py` stores every evening's full list in
+`screener_list`, including the stocks that fail the sharia check and every column the sheet
+had, and one row per run in `screener_runs` with the market direction. The Screener page
+shows the latest list above the tracker's results. Stocks that fail the sharia check are
+hidden until the button above the table is pressed, and are then greyed out with the ticker
+struck through. "New" and "Days on list" are worked out from the stored lists, which start
+on 2026-12-02. Every night is kept, so a date picker for past lists can be added later; he
+asked for that to wait.
 
 ## Where things stand (2026-12-02)
 
