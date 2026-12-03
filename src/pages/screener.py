@@ -1,5 +1,5 @@
-"""What the Screener page shows: tonight's list, then how the tracker's
-hypothetical positions have done.
+"""What the Screener page shows: tonight's list with the tracker's hypothetical
+position in each stock, then the tracker's closed trades.
 
 The $10,000-per-stock figures (shares, value, profit) are worked out here from
 the prices the tracker stored. That is the one place a page computes instead of
@@ -100,29 +100,71 @@ def summary(open_rows, closed_rows):
     }
 
 
+ON_LIST = "On the list"
+HELD = "Held"
+NOT_TRACKED = "Fails sharia check"
+
+
+def merge(rows, open_rows, show_failed):
+    """One row per stock: tonight's list joined with the tracker's position in it.
+
+    The tracker buys everything on the list that passes the sharia check, so the
+    list and its open positions are nearly the same stocks. A tracked stock that
+    is no longer on the list (waiting to be sold) gets a row too, with only the
+    numbers the tracker has for it.
+
+    Ordered by the money each position has made, best first, then the stocks
+    with no position yet by score.
+    """
+    positions = {p["ticker"]: p for p in open_rows}
+    merged = []
+    for row in rows:
+        failed = row["sharia"] == "FAILED"
+        position = None if failed else positions.pop(row["ticker"], None)
+        if failed and not show_failed:
+            continue
+        stock = dict(row)
+        stock["status"] = NOT_TRACKED if failed else (
+            ON_LIST if position is None else HELD if position["status"] == "Open"
+            else position["status"])
+        stock["position"] = position
+        merged.append(stock)
+    for position in positions.values():          # tracked, and off tonight's list
+        blank = dict.fromkeys(("company", "sector", "change", "rs", "days_on_list", "volume",
+                               "market_cap", "vol_ratio", "base_depth", "tightness", "is_new"))
+        merged.append({**blank, "ticker": position["ticker"], "score": position["score"],
+                       "price": position["current_price"], "status": position["status"],
+                       "position": position, "sharia": None, "sharia_label": "—"})
+    for stock in merged:
+        position = stock["position"] or {}
+        for name in ("entry_price", "days_held", "pnl", "pnl_pct"):
+            stock[name] = position.get(name)
+
+    def order(stock):
+        has_pnl = stock["pnl"] is not None
+        return (not has_pnl, stock["status"] == NOT_TRACKED,
+                -(stock["pnl"] if has_pnl else stock.get("score") or 0), stock["ticker"])
+    return sorted(merged, key=order)
+
+
 def load(conn, args):
     run, rows = load_latest(conn, VERSION)
     show_failed = args.get("failed") == "1"
     failed = sum(1 for row in rows if row["sharia"] == "FAILED")
     for row in rows:
         row["sharia_label"] = SHARIA_LABELS.get(row["sharia"], row["sharia"])
-    listed = rows if show_failed else [row for row in rows if row["sharia"] != "FAILED"]
 
     open_rows = open_positions(conn)
     closed_rows = closed_positions(conn)
-    tickers = sorted({c["ticker"] for c in closed_rows})
-    ticker = args.get("ticker", "").upper()
-    if ticker in tickers:
-        closed_rows = [c for c in closed_rows if c["ticker"] == ticker]
-    else:
-        ticker = ""
+    stocks = merge(rows, open_rows, show_failed)
 
     if run:
         day = datetime.strptime(run["run_date"], "%Y-%m-%d")
         run["day"] = day.strftime("%A ") + f"{day.day} " + day.strftime("%B %Y")
     return {
-        "run": run, "rows": listed, "failed": failed, "passing": len(rows) - failed,
-        "show_failed": show_failed, "open_rows": open_rows, "closed_rows": closed_rows,
-        "cards": summary(open_rows, closed_rows), "tickers": tickers, "ticker": ticker,
-        "investment": HYPOTHETICAL_INVESTMENT,
+        "run": run, "stocks": stocks, "failed": failed, "passing": len(rows) - failed,
+        "new": sum(1 for row in rows if row["is_new"] and row["sharia"] != "FAILED"),
+        "show_failed": show_failed, "closed_rows": closed_rows,
+        "cards": summary(open_rows, closed_rows), "investment": HYPOTHETICAL_INVESTMENT,
+        "plain_statuses": (HELD, ON_LIST),
     }

@@ -134,14 +134,56 @@ a.tile:hover { text-decoration: none; outline: 2px solid var(--ink); outline-off
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 0 0; font-size: 14px; color: var(--ink-2); }
 
 /* Screener */
-.toggle { display: inline-block; padding: 7px 16px; border-radius: 999px; border: 1px solid var(--loss); color: var(--loss); font-size: 13px; margin: 4px 0 10px; }
+section.first { margin-top: 22px; }
+section.first .stats { margin-top: 14px; }
+.toggle { display: inline-block; padding: 7px 16px; border-radius: 999px; border: 1px solid var(--loss); color: var(--loss); font-size: 13px; margin: 6px 0 0; }
 .toggle:hover { text-decoration: none; }
 .toggle.on { background: var(--loss); color: #fff; }
-.new { font-size: 11px; font-weight: 700; color: var(--gain); }
-tr.failed td { color: #99a0ad; background: #fdf3f4; }
+.new { font-size: 11px; font-weight: 700; color: var(--gain); vertical-align: 1px; }
+tr.failed td, tr.failed .sub { color: #8f97a5; }
 tr.failed .sym { text-decoration: line-through; }
-td.sharia-failed { color: var(--loss) !important; font-weight: 600; }
+tr.failed td.sharia-failed { color: var(--loss); font-weight: 600; }
 td.sharia-questionable { color: var(--warn-ink); font-weight: 600; }
+
+/* Sortable tables. Narrow: three columns, the rest folded into the row and
+   opened with a tap. Wide (1100px up): every column, click a heading to sort. */
+th[data-type] { cursor: pointer; user-select: none; }
+th[data-type]:hover { color: var(--ink); }
+th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); font-weight: 600; }
+th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
+th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
+.sortbar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin: 14px 0 4px; }
+.sortbar select { font: inherit; font-size: 16px; color: var(--ink); height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.hint { font-size: 13px; color: var(--ink-2); margin: 16px 0 0; }
+.cards td.more { font-weight: 400; }
+.cards .sub { overflow: hidden; text-overflow: ellipsis; }
+
+.only-wide { display: none; }
+@media (max-width: 1359px) {
+  .cards, .cards thead, .cards tbody { display: block; }
+  .cards { max-width: 720px; }
+  .cards tr { display: grid; grid-template-columns: minmax(0, 1fr) 52px 92px; align-items: center; border-bottom: 1px solid var(--line); }
+  .cards th, .cards td { border: 0; min-width: 0; }
+  .cards tbody tr { cursor: pointer; }
+  .cards td:first-child { white-space: nowrap; overflow: hidden; }
+  .cards .more { display: none; }
+  .cards tr.open { background: var(--panel); margin: 0 -16px; padding: 0 16px 10px; }
+  .cards tr.open td.more { display: flex; justify-content: space-between; gap: 16px; grid-column: 1 / -1; padding: 4px 0; font-size: 14px; text-align: right; }
+  .cards tr.open td.more::before { content: attr(data-label); color: var(--ink-2); font-weight: 400; }
+  .cards .sym::after { content: " ›"; color: #a3abb8; font-weight: 400; }
+  .cards tr.open .sym::after { content: " ⌄"; }
+}
+@media (min-width: 1360px) {
+  .wrap.wider { max-width: 1400px; }
+  .only-card, .hint, .sortbar, .cards .fold { display: none; }
+  .only-wide { display: inline; }
+  .rows.cards { font-size: 13.5px; }
+  .rows.cards th, .rows.cards td { padding: 9px 6px; white-space: nowrap; }
+  .rows.cards th:first-child, .rows.cards td:first-child { padding-left: 0; }
+  .rows.cards td.num { font-weight: 400; }
+  .cards .sym { font-size: 14px; }
+  .cards td:first-child { max-width: 300px; overflow: hidden; }
+}
 
 @media (min-width: 620px) {
   .stats { grid-template-columns: repeat(5, 1fr); }

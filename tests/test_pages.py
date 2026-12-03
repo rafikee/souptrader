@@ -126,12 +126,23 @@ def test_screener_page_and_old_url(db, client):
     db.execute("INSERT INTO screener_runs VALUES ('2026-12-02', 'v2', 'UPTREND', NULL)")
     db.execute("INSERT INTO screener_list (run_date, screener_version, ticker, company, score, "
                "price, change, sharia) VALUES ('2026-12-02', 'v2', 'GOOD', 'Good Co', 80, 10, 0.01, 'COMPLIANT'), "
+               "('2026-12-02', 'v2', 'BEST', 'Best Co', 60, 10, 0.01, 'COMPLIANT'), "
+               "('2026-12-02', 'v2', 'FRESH', 'Fresh Co', 90, 10, 0.01, 'UNKNOWN'), "
                "('2026-12-02', 'v2', 'BAD', 'Bad Co', 70, 10, -0.01, 'FAILED')")
     db.execute("INSERT INTO screener_signals (ticker, screener_version, signal_date, entry_date, "
-               "entry_price) VALUES ('GOOD', 'v2', '2026-12-01', '2026-12-02', 8)")
-    db.execute("INSERT INTO screener_tracker VALUES ('GOOD', '2026-12-02', 10, 80, 'v2')")
+               "entry_price, exit_signal_date) VALUES ('GOOD', 'v2', '2026-12-01', '2026-12-02', 8, NULL), "
+               "('BEST', 'v2', '2026-12-01', '2026-12-02', 5, NULL), "
+               "('FRESH', 'v2', '2026-12-02', NULL, NULL, NULL), "
+               "('GONE', 'v2', '2026-11-20', '2026-11-21', 20, '2026-12-02')")
+    db.executemany("INSERT INTO screener_tracker VALUES (?, '2026-12-02', ?, ?, 'v2')",
+                   [("GOOD", 10, 80), ("BEST", 10, 60), ("GONE", 19, 40)])
     db.commit()
     html = page(client, "/screener")
-    assert "Good Co" in html and "Bad Co" not in html and "+$2,500" in html
+    assert "Bad Co" not in html and "+$2,500" in html and "+$10,000" in html
+    # One row per stock, the position that made the most first, no position last.
+    order = [html.index(f'<span class="sym">{t}</span>') for t in ("BEST", "GOOD", "GONE", "FRESH")]
+    assert order == sorted(order)
+    assert "Sells at next open" in html and "Buys at next open" in html
+    assert html.count('<span class="sym">GOOD</span>') == 1
     assert "Bad Co" in page(client, "/screener?failed=1")
     assert client.get("/screener-performance").status_code == 301

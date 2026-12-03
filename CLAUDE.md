@@ -402,9 +402,12 @@ A row of pills picks the period: All, or one year (the newest year is the defaul
 4. A strip of the year's stored stats, including options, dividends and fees. In All, the
    year-by-year table.
 5. Best and worst closed trades of the period, from `round_trips`.
-6. Open trades at cost. **No current prices and no unrealized profit**: Rafik decided
-   against it.
-7. Closed trades of the period, 50 a page, filtered by symbol and sorted from the URL.
+6. Closed trades of the period, 50 a page, filtered by symbol and sorted from the URL.
+
+**Open trades are shown nowhere on the site.** Rafik said on 2026-12-02 that what he holds
+right now is private; he may share it some other way later. The data stays in `round_trips`
+(status `open`), and no page may read those rows. `tests/test_pages.py` checks it. Profit
+already realized on a partly sold position is still in the monthly and yearly totals.
 
 `yearly_stock_pnl` is on no page, on purpose: it books a whole trade in the year it closed,
 so its sums do not match the yearly totals. Filtering the trades by symbol answers the same
@@ -414,13 +417,23 @@ question from `round_trips`.
 through all four steps (exit 0 or 3). A run that failed partway writes nothing, which is why
 an old newest row means stale data.
 
-### The Screener page (`/screener`), not reworked yet
+### The Screener page (`/screener`), done 2026-12-02
 
-It was ported to Flask as it was: tonight's list, the $10K summary, the tracker's open
-positions and its closed trades, in wide tables that scroll sideways on a phone. Rafik wants
-it redone next, and raised that tonight's list and the tracker's open positions are nearly
-the same stocks shown twice (47 listed and 45 held on 2026-12-02). Agree the layout with him
-before building. Past lists are all kept in `screener_list`; he wants a date picker, later.
+One table, one row per stock: tonight's list joined with the tracker's hypothetical position
+in that stock (`merge` in `src/pages/screener.py`). The tracker buys everything on the list
+that passes the sharia check, so the list and its open positions are always nearly the same
+stocks; they used to be two long tables. A tracked stock that has dropped off the list and is
+waiting to be sold gets a row too. Below it, the tracker's closed trades.
+
+- The default order is the money each position has made, best first. Rafik asked for that.
+- Every column sorts: click a heading, or on a phone use the "Sort by" menu. Sorting is done
+  in the browser by `app.js` on any table marked `data-sort`, from each cell's `data-v`.
+- Under 1360px wide the table shows three columns (stock, score, P&L) and a tap opens a row
+  to show the rest. He found a sideways-scrolling table hard to discover on his iPhone, so
+  **do not go back to tables that scroll sideways**. From 1360px every column is shown.
+- Stocks that fail the sharia check are behind the button (`?failed=1`), as before.
+
+Past lists are all kept in `screener_list`; he wants a date picker, later.
 
 ### Working on it
 
