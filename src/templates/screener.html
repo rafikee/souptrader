@@ -7,12 +7,14 @@
 {% block main %}
 
 <section class="first">
-  <h1>Tonight's list</h1>
+  <h1>Rafik's Screener</h1>
   {% if not run %}
   <p class="empty">The screener has not stored a list yet.</p>
   {% else %}
-  <p class="count">{{ run.day }} · Market: {{ (run.market_status or 'unknown') | capitalize }} ·
-    {{ passing }} stocks{% if new %}, {{ new }} new tonight{% endif %}{% if failed %}, and {{ failed }} more that fail the sharia check{% endif %}</p>
+  <p class="asof">
+    <span class="date">{{ run.day }}</span>
+    <span class="market {{ market_tone }}"><span class="dot" aria-hidden="true"></span>Market: {{ (run.market_status or 'unknown') | capitalize }}</span>
+  </p>
   {% if run.note %}<p class="fresh warn"><span class="dot" aria-hidden="true"></span>This list is incomplete. {{ run.note }}</p>{% endif %}
   {% endif %}
 
@@ -26,7 +28,10 @@
     <div><dt>Realized P&amp;L</dt><dd class="{{ cards.realized | tone }}">{{ cards.realized | money(0) }}</dd></div>
     <div><dt>Avg return</dt><dd class="{{ cards.avg_return | tone }}">{{ cards.avg_return | pct(1) }}</dd></div>
   </dl>
-  <p class="note">The P&amp;L is hypothetical: {{ investment | money(0, signed=False) }} in every stock on the list. The screener runs after the market closes, so a stock is bought at the next trading day's opening price after it first appears, and sold at the next opening price after it drops off.</p>
+  <details class="info">
+    <summary><span aria-hidden="true">ⓘ</span> How these numbers work</summary>
+    <p>The P&amp;L is hypothetical: {{ investment | money(0, signed=False) }} in every stock on the list. The screener runs after the market closes, so a stock is bought at the next trading day's opening price after it first appears, and sold at the next opening price after it drops off.</p>
+  </details>
 
   {% if failed %}
   <p><a class="toggle {{ 'on' if show_failed }}" href="/screener{{ '' if show_failed else '?failed=1' }}">

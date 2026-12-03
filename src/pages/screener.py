@@ -100,6 +100,9 @@ def summary(open_rows, closed_rows):
     }
 
 
+# The screener's three market directions, as the colour of the badge.
+MARKET_TONES = {"CONFIRMED UPTREND": "up", "UPTREND UNDER PRESSURE": "pressure", "DOWNTREND": "down"}
+
 ON_LIST = "On the list"
 HELD = "Held"
 NOT_TRACKED = "Fails sharia check"
@@ -162,9 +165,9 @@ def load(conn, args):
         day = datetime.strptime(run["run_date"], "%Y-%m-%d")
         run["day"] = day.strftime("%A ") + f"{day.day} " + day.strftime("%B %Y")
     return {
-        "run": run, "stocks": stocks, "failed": failed, "passing": len(rows) - failed,
-        "new": sum(1 for row in rows if row["is_new"] and row["sharia"] != "FAILED"),
+        "run": run, "stocks": stocks, "failed": failed,
         "show_failed": show_failed, "closed_rows": closed_rows,
         "cards": summary(open_rows, closed_rows), "investment": HYPOTHETICAL_INVESTMENT,
         "plain_statuses": (HELD, ON_LIST),
+        "market_tone": MARKET_TONES.get((run or {}).get("market_status"), "unknown"),
     }

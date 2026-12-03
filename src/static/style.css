@@ -135,7 +135,18 @@ a.tile:hover { text-decoration: none; outline: 2px solid var(--ink); outline-off
 
 /* Screener */
 section.first { margin-top: 22px; }
-section.first .stats { margin-top: 14px; }
+section.first .stats { margin-top: 16px; }
+.asof { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 0; }
+.asof .date { font-size: 17px; font-weight: 600; }
+.market { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; background: var(--panel); color: var(--ink-2); }
+.market .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.market.up { background: var(--gain-wash); color: var(--gain); }
+.market.pressure { background: var(--warn-wash); color: var(--warn-ink); }
+.market.down { background: var(--loss-wash); color: var(--loss); }
+.info { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
+.info summary { display: inline-block; cursor: pointer; color: var(--accent); list-style: none; padding: 4px 0; }
+.info summary::-webkit-details-marker { display: none; }
+.info p { margin: 6px 0 0; max-width: 70ch; }
 .toggle { display: inline-block; padding: 7px 16px; border-radius: 999px; border: 1px solid var(--loss); color: var(--loss); font-size: 13px; margin: 6px 0 0; }
 .toggle:hover { text-decoration: none; }
 .toggle.on { background: var(--loss); color: #fff; }
