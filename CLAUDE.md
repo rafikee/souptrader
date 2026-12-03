@@ -375,15 +375,33 @@ Data that is in the database and on no page yet:
 
 - `round_trips`: one row per trade, open ones included, with realized profit, return, days
   held and what the open shares cost. This is the per-trade view he asked the P&L work for.
-- Open positions and unrealized profit. The database has cost and share counts, not current
-  prices; the dashboard has no keys, so prices would have to be stored by the nightly job.
-- A "data through" date for the P&L side. Nothing records when the nightly job last ran;
-  the newest `filled_time` in `trades` is the nearest thing.
+- Open trades. `round_trips` has their shares, cost and profit realized so far. **No
+  current prices and no unrealized profit on the P&L page**: Rafik decided against it.
+- A "data through" date for the P&L side, **which he wants**. Nothing records when the
+  nightly job last ran, so the job has to store that (when it ran and whether the checks
+  passed). This is the one change to `src/pnl/` that the UI work includes.
 - Past screener lists. Every night is kept in `screener_list`; he wants a date picker, later.
 - `yearly_stock_pnl`: profit per stock per year. It books a whole trade in the year it
   closed and leaves out open trades, while the yearly totals book sell by sell. Decide with
   him which he wants to see before showing it.
 - There are no charts anywhere.
+
+Decided with Rafik on 2026-12-02, before the work started:
+
+- Every trade with its dollar amounts being on a public page is fine with him.
+- **He is not attached to Dash.** If it is replaced, the recommendation he was given is
+  Flask with Jinja templates, one stylesheet and a small client-side chart library: Dash
+  already runs on Flask, so the image, gunicorn's `app:server`, the uid and the read-only
+  database all stay as they are, and the pages get plain HTML and CSS to work with. A
+  JavaScript framework with its own build would mean a second image, since the cron jobs
+  run from this one. Settle the choice with him first; it is his call.
+- **Pages display, the nightly jobs compute.** If a page needs a number that is not in a
+  table, say so and let him decide whether a job should store it. Do not recompute profit
+  in a page, or there will be two versions of his P&L.
+- **He does not want to review local builds, and he wants the agent to check its own work.**
+  So run it locally anyway, look at your own screenshots at phone and desktop width, and
+  iterate until it is right. Then push, screenshot the live site to confirm, and show him
+  that. One page per push, the P&L page first.
 
 Rules that the rework must keep (see "What keeps the public dashboard harmless"): the site
 is public with no login, the container has no secrets and cannot write the database, it
