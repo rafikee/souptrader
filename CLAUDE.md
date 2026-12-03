@@ -79,7 +79,11 @@ wrapper:
 baradapi:dev/souptrader/run-job.sh`. It pulls `:latest`, then runs the job with
 `--user 1000:1000` and these mounted in: `data/`, `logs/` and `.env` (read-only). If
 `.env.<job>` exists next to `.env`, that job gets it instead; the log's second line says
-which file was used. That is the only moment the secrets are inside a container, and it is never the dashboard's container.
+which file was used. **The screener runs on paper-account keys** (`.env.screener`, since
+2026-12-02): it only reads prices, the account is on Alpaca's free data plan, and free data
+is the same for any key. The paper keys get 401 from the live trading API, and a run on them
+stored exactly what the run on the live keys had. Only `alpaca-update` gets the live keys.
+That is the only moment the secrets are inside a container, and it is never the dashboard's container.
 
 ```bash
 ssh baradapi '~/dev/souptrader/run-job.sh screener; echo exit $?'   # run one now (safe to repeat)
@@ -105,7 +109,7 @@ URL is in `~/.config/souptrader/kuma-push-url-alpaca-update` on the Pi; the wrap
 pings. The screener has no such monitor, on purpose: it only runs on weekdays.
 
 `~/dev/souptrader` on the Pi is a plain directory, and these exist only there: `data/souptrader.db`,
-`.env` (live Alpaca keys), `logs/`, and `service_account.json` (the Google key the screener
+`.env` (live Alpaca keys), `.env.screener` (paper keys), `logs/`, and `service_account.json` (the Google key the screener
 used until 2026-12-02; nothing mounts it any more). The Pi's nightly
 restic backup covers `/home/rafikee/dev`, so they are backed up.
 
@@ -132,8 +136,10 @@ accurate history of his trading. Accuracy comes before everything else here.
    fee, a kind of account activity the sync does not copy. On 2026-12-02 the two agreed to
    the cent once that day's fees were allowed for.
 
-Tests are in `tests/` and run in GitHub Actions before the image is built. Run them here with
-`python -m pytest` (pytest is the only thing they need).
+Tests are in `tests/` and run in GitHub Actions before the image is built. They cover the
+P&L job, the sharia lookup, the stored screener list and the tracker (`test_tracker.py` steps
+it one evening at a time over made-up prices). Run them here with
+`uv run --with pytest --with requests python -m pytest`.
 
 ### What counts as a trade
 

@@ -71,3 +71,138 @@ def test_update_tracker_records_the_list_and_then_fails(tmp_path):
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT COUNT(*) FROM screener_tracker WHERE date = '2026-12-14'").fetchone() == (2,)
     conn.close()
+
+
+# ── an evening at a time ──
+#
+# These run the tracker the way the screener does: once per evening, with only
+# the prices that exist by that evening.
+
+D1, D2, D3, D4, D5 = DAYS[:5]
+
+
+class Market:
+    """A database plus a table of opening prices, stepped one evening at a time."""
+
+    def __init__(self, tmp_path, opens):
+        self.db = str(tmp_path / "tracker.db")
+        self.opens = opens              # {ticker: {day: open}}
+        self.broken = False
+
+    def evening(self, day, tickers):
+        def fetch(wanted, start_date):
+            if self.broken:
+                raise ConnectionError("no prices tonight")
+            return {t: sorted((d, o) for d, o in self.opens.get(t, {}).items()
+                              if start_date <= d <= day) for t in wanted}
+        listed = [{"ticker": t, "price": 1.0, "score": 50} for t in tickers]
+        tracker.update_tracker(listed, "v2", day, fetch, db_path=self.db)
+
+    def signals(self):
+        conn = sqlite3.connect(self.db)
+        try:
+            return conn.execute(
+                "SELECT ticker, signal_date, entry_date, entry_price, exit_signal_date, exit_date, "
+                "exit_price, return_pct FROM screener_signals ORDER BY id").fetchall()
+        finally:
+            conn.close()
+
+
+@pytest.fixture
+def market(tmp_path):
+    flat = {d: 10.0 for d in DAYS}
+    return Market(tmp_path, {
+        "AAA": {D1: 100.0, D2: 102.0, D3: 104.0, D4: 110.0, D5: 111.0},
+        "BBB": dict(flat),
+    })
+
+
+def test_bought_at_the_next_open_and_sold_at_the_next_open(market):
+    market.evening(D1, ["AAA", "BBB"])
+    assert market.signals()[0] == ("AAA", D1, None, None, None, None, None, None)   # not bought yet
+
+    market.evening(D2, ["AAA", "BBB"])
+    assert market.signals()[0] == ("AAA", D1, D2, 102.0, None, None, None, None)    # bought at D2's open
+
+    market.evening(D3, ["BBB"])                                                     # AAA drops off
+    assert market.signals()[0] == ("AAA", D1, D2, 102.0, D3, None, None, None)      # not sold yet
+
+    market.evening(D4, ["BBB"])
+    assert market.signals()[0] == ("AAA", D1, D2, 102.0, D3, D4, 110.0, 7.84)       # sold at D4's open
+
+
+def test_stock_that_leaves_before_it_was_bought_is_no_trade(market):
+    market.evening(D1, ["AAA", "BBB"])
+    market.evening(D1, ["BBB"])              # a rerun for the same day no longer lists AAA
+    assert [s[0] for s in market.signals()] == ["BBB"]
+
+
+def test_stock_that_drops_and_comes_back_is_sold_and_bought_again(market):
+    market.evening(D1, ["AAA"])
+    market.evening(D2, ["AAA"])
+    market.evening(D3, [])                   # drops
+    market.evening(D4, ["AAA"])              # back the next evening
+    market.evening(D5, ["AAA"])
+    assert market.signals() == [
+        ("AAA", D1, D2, 102.0, D3, D4, 110.0, 7.84),
+        ("AAA", D4, D5, 111.0, None, None, None, None),
+    ]
+
+
+def test_running_twice_for_the_same_day_changes_nothing(market):
+    market.evening(D1, ["AAA", "BBB"])
+    market.evening(D2, ["AAA", "BBB"])
+    once = market.signals()
+    market.evening(D2, ["AAA", "BBB"])
+    assert market.signals() == once
+
+
+def test_second_run_that_finds_the_stock_takes_back_the_sell(market):
+    market.evening(D1, ["AAA", "BBB"])
+    market.evening(D2, ["AAA", "BBB"])
+    market.evening(D3, ["BBB"])              # the first run missed AAA
+    market.evening(D3, ["AAA", "BBB"])       # the second one has it
+    assert market.signals()[0] == ("AAA", D1, D2, 102.0, None, None, None, None)
+
+
+def test_with_no_new_price_buys_and_sells_keep_waiting(market):
+    market.evening(D1, ["AAA", "BBB"])
+    market.evening(D1, ["AAA", "BBB"])       # a holiday run: the last trading day is still D1
+    assert market.signals()[0] == ("AAA", D1, None, None, None, None, None, None)
+
+    market.evening(D2, ["AAA", "BBB"])
+    market.evening(D3, ["BBB"])
+    market.evening(D3, ["BBB"])              # again no new price: the sell waits
+    assert market.signals()[0][4:] == (D3, None, None, None)
+
+
+def test_empty_list_sells_everything(market):
+    market.evening(D1, ["AAA", "BBB"])
+    market.evening(D2, ["AAA", "BBB"])
+    market.evening(D3, [])
+    assert [s[4] for s in market.signals()] == [D3, D3]
+    market.evening(D4, [])
+    assert [(s[0], s[5], s[6]) for s in market.signals()] == [("AAA", D4, 110.0), ("BBB", D4, 10.0)]
+
+
+def test_split_while_held_restates_the_entry_price(market):
+    market.evening(D1, ["AAA"])
+    market.evening(D2, ["AAA"])
+    assert market.signals()[0][3] == 102.0
+    # A 2-for-1 split on D3: Alpaca now reports every earlier price halved.
+    market.opens["AAA"] = {D1: 50.0, D2: 51.0, D3: 52.0, D4: 55.0, D5: 55.5}
+    market.evening(D3, [])
+    market.evening(D4, [])
+    assert market.signals() == [("AAA", D1, D2, 51.0, D3, D4, 55.0, 7.84)]   # same return as unsplit
+
+
+def test_when_prices_cannot_be_fetched_the_list_is_still_recorded(market):
+    market.evening(D1, ["AAA"])
+    market.broken = True
+    with pytest.raises(ConnectionError):
+        market.evening(D2, ["AAA", "BBB"])
+    assert [(s[0], s[1], s[2]) for s in market.signals()] == [("AAA", D1, None), ("BBB", D2, None)]
+
+    market.broken = False
+    market.evening(D3, ["AAA", "BBB"])       # the fills are picked up the next evening
+    assert [(s[0], s[2], s[3]) for s in market.signals()] == [("AAA", D2, 102.0), ("BBB", D3, 10.0)]
