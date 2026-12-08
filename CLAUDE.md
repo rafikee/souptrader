@@ -108,6 +108,8 @@ URL is in `~/.config/souptrader/kuma-push-url-alpaca-update` on the Pi; the wrap
 `kuma-push-url-<job>` for any job that has such a file. The monitor allows 26 hours between
 pings. The screener has no such monitor, on purpose: it only runs on weekdays.
 
+On this Mac the repo lives at `~/dev/souq/souptrader` (moved 2026-12-07 with rizq and trade-researcher); every `~/dev/souptrader` path in this file is the **Pi's**, which did not move, because Coolify's bind mount and the Pi crontab point at it.
+
 `~/dev/souptrader` on the Pi is a plain directory, and these exist only there: `data/souptrader.db`,
 `.env` (live Alpaca keys), `.env.screener` (paper keys), `logs/`, and `service_account.json` (the Google key the screener
 used until 2026-12-02; nothing mounts it any more). The Pi's nightly
