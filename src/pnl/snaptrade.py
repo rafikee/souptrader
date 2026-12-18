@@ -14,23 +14,21 @@ class SnapTradeError(RuntimeError):
     pass
 
 
-class SnapTradeAccount:
-    def __init__(self, client_id, consumer_key, account_id):
-        if not client_id or not consumer_key or not account_id:
-            raise SnapTradeError("SNAPTRADE_CLIENT_ID, SNAPTRADE_CONSUMER_KEY and "
-                                 "SNAPTRADE_SCHWAB_ACCOUNT_ID must all be set")
+class SnapTradeReader:
+    def __init__(self, client_id, consumer_key):
+        if not client_id or not consumer_key:
+            raise SnapTradeError("SNAPTRADE_CLIENT_ID and SNAPTRADE_CONSUMER_KEY must both be set")
         # Imported here so the dashboard and the tests never load the SDK.
         from snaptrade_client import SnapTrade, SnapTradeAuth
         self._api = SnapTrade(auth=SnapTradeAuth.personal_api_key(
             client_id=client_id, consumer_key=consumer_key))
-        self._account_id = account_id
 
-    def transactions(self):
-        """Every transaction SnapTrade has for the account."""
+    def transactions(self, account_id):
+        """Every transaction SnapTrade has for one account."""
         result, offset = [], 0
         while True:
             body = self._api.account_information.get_account_transactions(
-                account_id=self._account_id, offset=offset, limit=PAGE).body
+                account_id=account_id, offset=offset, limit=PAGE).body
             page = body["data"]
             result.extend(page)
             offset += len(page)

@@ -17,7 +17,7 @@ CREATE TABLE "funds"   (
   "date" DATE,
   "amount" DECIMAL(12,2),
   "platform" TEXT
-);
+, owner TEXT);
 
 CREATE TABLE monthly_summary (
     month TEXT PRIMARY KEY,
@@ -54,7 +54,7 @@ CREATE TABLE round_trips (
     buys INTEGER,
     sells INTEGER,
     platform TEXT
-);
+, owner TEXT);
 
 CREATE TABLE screener_list (
         run_date TEXT NOT NULL,
@@ -132,7 +132,7 @@ CREATE TABLE "trades"    (
   "symbol" TEXT,
   "asset_class" TEXT,
   "description" TEXT
-);
+, owner TEXT);
 
 CREATE TABLE yearly_stock_pnl (
     ticker TEXT,

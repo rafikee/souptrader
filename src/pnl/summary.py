@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS round_trips (
     days_held INTEGER,          -- opened to closed
     buys INTEGER,
     sells INTEGER,
-    platform TEXT
+    platform TEXT,
+    owner TEXT                  -- whose trade it is
 )
 """
 
@@ -180,8 +181,8 @@ def write(conn, result):
 
         conn.executemany(
             "INSERT INTO round_trips (id, symbol, status, opened, closed, shares, shares_open, "
-            "cost, open_cost, proceeds, realized_pnl, return_pct, days_held, buys, sells, platform) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "cost, open_cost, proceeds, realized_pnl, return_pct, days_held, buys, sells, platform, "
+            "owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(
                 number,
                 t["symbol"],
@@ -199,13 +200,14 @@ def write(conn, result):
                 t["buys"],
                 t["sells"],
                 t["platform"],
+                t["owner"],
             ) for number, t in enumerate(result["round_trips"], start=1)])
 
 
 def rebuild(conn):
     """Read `trades`, rebuild every derived table, return the list of problems."""
     cursor = conn.execute(
-        "SELECT id, side, filled_time, amount, qty, platform, category, symbol, asset_class "
+        "SELECT id, side, filled_time, amount, qty, platform, category, symbol, asset_class, owner "
         "FROM trades ORDER BY rowid")
     names = [column[0] for column in cursor.description]
     rows = [dict(zip(names, values)) for values in cursor]

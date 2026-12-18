@@ -25,7 +25,12 @@ INTEREST_TYPES = "INT,INTNRA,INTTW"
 TRANSFER_TYPES = "CSD,CSW"
 
 TRADE_COLUMNS = ["id", "side", "filled_time", "amount", "qty", "price", "platform",
-                 "status", "category", "symbol", "asset_class", "description"]
+                 "status", "category", "symbol", "asset_class", "description", "owner"]
+
+# The Alpaca account is Rafik's. Every row says whose it is, because the
+# database also holds another person's account (see schwab.py) and shares are
+# matched per owner.
+OWNER = "Rafik"
 
 
 def order_to_row(order):
@@ -63,6 +68,7 @@ def order_to_row(order):
         "symbol": symbol,
         "asset_class": asset_class,
         "description": None,
+        "owner": OWNER,
     }
 
 
@@ -84,6 +90,7 @@ def fee_to_row(activity):
         "symbol": None,
         "asset_class": "fee",
         "description": activity.get("description"),
+        "owner": OWNER,
     }
 
 
@@ -103,6 +110,7 @@ def income_to_row(activity, asset_class):
         "symbol": activity.get("symbol"),
         "asset_class": asset_class,
         "description": activity.get("description"),
+        "owner": OWNER,
     }
 
 
@@ -148,7 +156,7 @@ def sync(conn, alpaca):
     for a in transfers:
         amount = abs(float(a["net_amount"]))
         if a["id"] not in known_funds:
-            new_funds.append((a["id"], a["activity_type"], a["date"], amount, "alpaca"))
+            new_funds.append((a["id"], a["activity_type"], a["date"], amount, "alpaca", OWNER))
         if a["id"] not in known_swings:
             flow = "in" if a["activity_type"] == "CSD" else "out"
             new_swings.append((a["id"], flow, a["date"], amount, "alpaca"))
@@ -161,7 +169,8 @@ def sync(conn, alpaca):
             [(r["qty"], r["price"], r["amount"], r["status"], r["filled_time"], r["id"])
              for r in grown])
         conn.executemany(
-            "INSERT INTO funds (id, type, date, amount, platform) VALUES (?, ?, ?, ?, ?)", new_funds)
+            "INSERT INTO funds (id, type, date, amount, platform, owner) VALUES (?, ?, ?, ?, ?, ?)",
+            new_funds)
         conn.executemany(
             "INSERT INTO swings_funding (id, flow, date, amount, platform) VALUES (?, ?, ?, ?, ?)",
             new_swings)

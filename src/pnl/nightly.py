@@ -36,15 +36,17 @@ def sync_schwab(conn):
     instead, and the job exits 3 so the alert still goes out.
     """
     from . import schwab
-    from .snaptrade import SnapTradeAccount
+    from .snaptrade import SnapTradeReader
 
-    names = ("SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY", "SNAPTRADE_SCHWAB_ACCOUNT_ID")
+    names = ("SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY", "SNAPTRADE_ACCOUNTS")
     if not any(os.getenv(name) for name in names):
-        print("Schwab: no SnapTrade keys in .env, skipped.")
+        print("Schwab: no SnapTrade settings in .env, skipped.")
         return []
     try:
-        account = SnapTradeAccount(*(os.getenv(name) for name in names))
-        return schwab.sync(conn, account)
+        accounts = schwab.parse_accounts(os.getenv("SNAPTRADE_ACCOUNTS"))
+        reader = SnapTradeReader(os.getenv("SNAPTRADE_CLIENT_ID"),
+                                 os.getenv("SNAPTRADE_CONSUMER_KEY"))
+        return schwab.sync_all(conn, accounts, reader)
     except Exception as error:
         return [f"The copy from Schwab failed, nothing was added: "
                 f"{type(error).__name__}: {str(error)[:300]}"]
@@ -53,7 +55,7 @@ def sync_schwab(conn):
 def main():
     from dotenv import load_dotenv
 
-    from . import reconcile, runlog, summary, sync
+    from . import reconcile, runlog, schwab, summary, sync
     from .alpaca import Alpaca
 
     load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
@@ -62,6 +64,7 @@ def main():
     db_path = os.getenv("SOUPTRADER_DB") or os.path.join(PROJECT_ROOT, "data", "souptrader.db")
     conn = sqlite3.connect(db_path, timeout=30)
     try:
+        schwab.add_owner_columns(conn, sync.OWNER)
         sync.sync(conn, alpaca)
         schwab_problems = sync_schwab(conn)
         unmatched = summary.rebuild(conn)

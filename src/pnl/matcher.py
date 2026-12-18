@@ -11,6 +11,10 @@ Two things come out of one pass over the rows:
     fill. A trade that is still open is listed too, with what it has realized
     so far.
 
+Each person's shares are their own: rows carry an `owner`, and a sell only
+ever closes buys of the same owner in the same stock. Within one owner the
+broker does not matter, because shares have moved between brokers over the years.
+
 Shares are matched first-in-first-out. Alpaca's app shows average cost instead,
 so a partial sell can show a different profit there until the position is fully
 closed, at which point the two agree.
@@ -75,6 +79,7 @@ def _new_trip(symbol, day, row):
         "buys": 0,
         "sells": 0,
         "platform": row.get("platform"),
+        "owner": row.get("owner"),
     }
 
 
@@ -106,12 +111,13 @@ def match_equities(rows):
         items.append((index, row, day, stamp))
     items.sort(key=_sort_key)
 
-    lots = defaultdict(deque)   # symbol -> open lots, oldest first
-    current = {}                # symbol -> the trade that is open in it
+    lots = defaultdict(deque)   # (owner, symbol) -> open lots, oldest first
+    current = {}                # (owner, symbol) -> the trade that is open in it
     realized, trips, problems = [], [], []
 
     for _, row, day, _ in items:
         symbol = row["symbol"]
+        key = (row.get("owner"), symbol)
         side = row["side"]
         qty = float(row["qty"] or 0)
         amount = float(row["amount"] or 0)
@@ -120,37 +126,37 @@ def match_equities(rows):
             if qty <= EPS:
                 problems.append(f"{day} {symbol}: a buy with no shares (id {row.get('id')}), ignored")
                 continue
-            trip = current.get(symbol)
+            trip = current.get(key)
             if trip is None:
-                trip = current[symbol] = _new_trip(symbol, day, row)
+                trip = current[key] = _new_trip(symbol, day, row)
                 trips.append(trip)
-            lots[symbol].append({"qty": qty, "cost": amount, "date": day})
+            lots[key].append({"qty": qty, "cost": amount, "date": day})
             trip["shares"] += qty
             trip["cost"] += amount
             trip["buys"] += 1
 
         elif side == BASIS_ADJUSTMENT:
-            held = sum(lot["qty"] for lot in lots[symbol])
-            trip = current.get(symbol)
+            held = sum(lot["qty"] for lot in lots[key])
+            trip = current.get(key)
             if trip is None or held <= EPS:
                 problems.append(
                     f"{day} {symbol}: a cost adjustment of {amount:,.2f} but no shares are held, ignored")
                 continue
-            for lot in lots[symbol]:
+            for lot in lots[key]:
                 lot["cost"] += amount * lot["qty"] / held
             trip["cost"] += amount
 
         elif side == "sell":
-            held = sum(lot["qty"] for lot in lots[symbol])
+            held = sum(lot["qty"] for lot in lots[key])
             if qty <= EPS or qty > held + EPS:
                 problems.append(
                     f"{day} {symbol}: a sell of {qty:g} shares but the database only has "
                     f"{held:g}, so its profit is not counted (id {row.get('id')})")
                 continue
-            trip = current[symbol]
+            trip = current[key]
             left = qty
-            while left > EPS and lots[symbol]:
-                lot = lots[symbol][0]
+            while left > EPS and lots[key]:
+                lot = lots[key][0]
                 take = min(left, lot["qty"])
                 cost = lot["cost"] * take / lot["qty"]
                 proceeds = amount * take / qty
@@ -169,17 +175,17 @@ def match_equities(rows):
                 lot["cost"] -= cost
                 left -= take
                 if lot["qty"] <= EPS:
-                    lots[symbol].popleft()
+                    lots[key].popleft()
             trip["proceeds"] += amount
             trip["sells"] += 1
-            if not lots[symbol]:
+            if not lots[key]:
                 trip["status"] = "closed"
                 trip["closed"] = day
-                del current[symbol]
+                del current[key]
 
         else:
             problems.append(f"{day} {symbol}: unknown side {side!r} (id {row.get('id')}), ignored")
 
     for trip in trips:
-        _finish(trip, lots[trip["symbol"]] if trip["status"] == "open" else ())
+        _finish(trip, lots[(trip["owner"], trip["symbol"])] if trip["status"] == "open" else ())
     return realized, trips, problems

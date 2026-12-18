@@ -173,38 +173,53 @@ Other rules, all decided on 2026-12-02:
   trading. Nothing reads them yet but he may use them. The job adds each new Alpaca transfer
   to both. **Do not change their contents or meaning without asking him first.**
 
-### The Schwab account (long-term), copied through SnapTrade
+### The Schwab accounts, copied through SnapTrade
 
-Added 2026-12-17. The Schwab account is long-term investing. Its rows used to be typed in by
-hand; the last hand-entered trade is 2025-05-29. `src/pnl/schwab.py` now adds everything
-after that day during step 1 of the nightly job, shaped like the hand-entered rows: buys,
-sells and dividends go to `trades` with platform `schwab` and category `long_term`, deposits
-and withdrawals go to `funds` only (not `swings_funding`, which is trading money). Bank
-interest is skipped; Rafik chose that.
+Added 2026-12-17. `src/pnl/schwab.py` copies Schwab activity into `trades` and `funds`
+during step 1 of the nightly job. Schwab is reached through **SnapTrade**
+(`src/pnl/snaptrade.py`) with a free Personal key, because Schwab's own developer portal
+kept failing. The connections are read-only.
 
-**None of it shows on the website and none of it may.** He said so on 2026-12-17. It works
-because `summary.py` leaves out `long_term` rows and no page reads `funds`;
-`tests/test_schwab.py` checks the summary tables do not move.
+There are two accounts, and **every row in `trades`, `funds` and `round_trips` has an
+`owner`**. Everything from before 2026-12-17 is Rafik's.
 
-Schwab is reached through **SnapTrade** (`src/pnl/snaptrade.py`) with a free Personal key,
-because Schwab's own developer portal kept failing. The connection is read-only. Three
-values in the Pi's `.env` turn it on: `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY` and
-`SNAPTRADE_SCHWAB_ACCOUNT_ID`. Without them the step prints "skipped". The account id is
-pinned so that another account connected to the same SnapTrade login later cannot mix into
-these rows by accident.
+- **Rafik's Schwab account is all long-term.** Its rows used to be typed in by hand; the
+  last hand-entered trade is 2025-05-29 and only later days are copied.
+- **The second account belongs to a family member** and holds one long-term fund plus
+  short-term trades in stocks. Rafik asked on 2026-12-17 for those trades to count in the
+  realized P&L on the website, unlabeled: the site never shows whose a trade is. The owner's
+  name is in the database and in the Pi's `.env` only. Keep it out of this repo, which is
+  public.
+
+**Long-term rows never show on the website and never may.** He said so on 2026-12-17. It
+works because `summary.py` leaves out `long_term` rows and no page reads `funds`.
+
+**Shares are matched per owner** (`matcher.py`), so one person's sell can never close the
+other's buy of the same stock. Within one owner the broker still does not matter.
+
+The settings are in the Pi's `.env`: `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY`, and
+`SNAPTRADE_ACCOUNTS`, which lists the accounts as `owner|account id|long-term symbols|after`
+separated by `;`. The symbols are joined with `+`, or `*` for an account that is all
+long-term; `after` is the last hand-entered day and is optional. An account that is not
+listed is not copied, so connecting another one in SnapTrade does nothing by itself. If the
+long-term list of an account ever changes, change it there; rows already written keep their
+category. Without the settings the step prints "skipped".
+
+Transfers go to `funds` only, not `swings_funding`. Bank interest is skipped; he chose that.
+SnapTrade's history starts 2024-12-31. There is no positions or cash check for Schwab.
 
 A Schwab failure never stops the Alpaca steps. It is printed last and the job exits 3, so
-the usual "needs a look" alert carries it. The two cases to expect:
+the usual "needs a look" alert carries it. The cases to expect:
 
 - **"SnapTrade's connection to Schwab has stopped working."** Schwab's permission runs out
-  every so often. Rafik signs in again at dashboard.snaptrade.com; nothing else to do, the
-  next night catches up.
+  every so often. Whoever owns that login signs in again at dashboard.snaptrade.com; nothing
+  else to do, the next night catches up.
 - **"a '...' was not recorded, because this job does not know that kind."** Something other
-  than a buy, sell, dividend, transfer or interest (a split, a fee). Ask him how to record
-  it, then teach `schwab.py`. It repeats nightly until then.
-
-SnapTrade's history only starts 2024-12-31, so it cannot check or fill in the older
-hand-entered rows, and there is no positions check for Schwab.
+  than a buy, sell, dividend, transfer or interest (a split, a fee, an option). Ask Rafik how
+  to record it, then teach `schwab.py`. It repeats nightly until then.
+- **A sell that could not be matched to shares**, for the second account: shares bought
+  before SnapTrade's history starts. The missing buy has to be entered by hand with that
+  owner.
 
 ### When the nightly job says the data needs a look (exit 3)
 
