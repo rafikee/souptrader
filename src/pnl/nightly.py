@@ -3,7 +3,8 @@
     python -m src.pnl.nightly
 
 Four steps, in order:
-  1. sync       copy new fills, fees, dividends and transfers from Alpaca
+  1. sync       copy new fills, fees, dividends and transfers from Alpaca,
+                then the long-term Schwab account's activity (schwab.py)
   2. summaries  rebuild the summary tables and the trade table
   3. positions  compare the database's positions with Alpaca's
   4. cash       compare the cash the database adds up to with Alpaca's
@@ -15,7 +16,8 @@ Exit codes, which pi/run-job.sh turns into alerts:
   3  the job finished and the data is saved, but it does not add up: a sell
      that could not be matched to shares, or positions or cash that differ
      from Alpaca's. Someone has to look, usually to enter a corporate action by hand
-     (see CLAUDE.md).
+     (see CLAUDE.md). Also used when the Schwab copy could not be made or found
+     something it does not know how to record; the Alpaca side is unaffected.
 """
 
 import os
@@ -24,6 +26,28 @@ import sys
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 NEEDS_A_LOOK = 3
+
+
+def sync_schwab(conn):
+    """Copy the Schwab account's new activity. Returns what needs a look.
+
+    Schwab rows are long-term investing and feed nothing the website shows, so
+    a failure here must not stop the Alpaca steps. It is reported at the end
+    instead, and the job exits 3 so the alert still goes out.
+    """
+    from . import schwab
+    from .snaptrade import SnapTradeAccount
+
+    names = ("SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY", "SNAPTRADE_SCHWAB_ACCOUNT_ID")
+    if not any(os.getenv(name) for name in names):
+        print("Schwab: no SnapTrade keys in .env, skipped.")
+        return []
+    try:
+        account = SnapTradeAccount(*(os.getenv(name) for name in names))
+        return schwab.sync(conn, account)
+    except Exception as error:
+        return [f"The copy from Schwab failed, nothing was added: "
+                f"{type(error).__name__}: {str(error)[:300]}"]
 
 
 def main():
@@ -39,6 +63,7 @@ def main():
     conn = sqlite3.connect(db_path, timeout=30)
     try:
         sync.sync(conn, alpaca)
+        schwab_problems = sync_schwab(conn)
         unmatched = summary.rebuild(conn)
         mismatched = reconcile.check(conn, alpaca)
         cash = reconcile.check_cash(conn, alpaca)
@@ -48,7 +73,7 @@ def main():
     finally:
         conn.close()
 
-    if not unmatched and not mismatched and not cash:
+    if not unmatched and not mismatched and not cash and not schwab_problems:
         return 0
 
     # Printed last on purpose: the alert quotes the end of the output.
@@ -67,8 +92,13 @@ def main():
             print(f"  {line}")
         if len(unmatched) > 10:
             print(f"  ... and {len(unmatched) - 10} more")
-    print("The new data is saved and the summaries are rebuilt. See CLAUDE.md, "
-          "'When the nightly job says the data needs a look'.")
+    if unmatched or mismatched or cash:
+        print("The new data is saved and the summaries are rebuilt. See CLAUDE.md, "
+              "'When the nightly job says the data needs a look'.")
+    if schwab_problems:
+        print("The Schwab account:")
+        for line in schwab_problems:
+            print(f"  {line}")
     return NEEDS_A_LOOK
 
 

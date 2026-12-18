@@ -173,6 +173,39 @@ Other rules, all decided on 2026-12-02:
   trading. Nothing reads them yet but he may use them. The job adds each new Alpaca transfer
   to both. **Do not change their contents or meaning without asking him first.**
 
+### The Schwab account (long-term), copied through SnapTrade
+
+Added 2026-12-17. The Schwab account is long-term investing. Its rows used to be typed in by
+hand; the last hand-entered trade is 2025-05-29. `src/pnl/schwab.py` now adds everything
+after that day during step 1 of the nightly job, shaped like the hand-entered rows: buys,
+sells and dividends go to `trades` with platform `schwab` and category `long_term`, deposits
+and withdrawals go to `funds` only (not `swings_funding`, which is trading money). Bank
+interest is skipped; Rafik chose that.
+
+**None of it shows on the website and none of it may.** He said so on 2026-12-17. It works
+because `summary.py` leaves out `long_term` rows and no page reads `funds`;
+`tests/test_schwab.py` checks the summary tables do not move.
+
+Schwab is reached through **SnapTrade** (`src/pnl/snaptrade.py`) with a free Personal key,
+because Schwab's own developer portal kept failing. The connection is read-only. Three
+values in the Pi's `.env` turn it on: `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY` and
+`SNAPTRADE_SCHWAB_ACCOUNT_ID`. Without them the step prints "skipped". The account id is
+pinned so that another account connected to the same SnapTrade login later cannot mix into
+these rows by accident.
+
+A Schwab failure never stops the Alpaca steps. It is printed last and the job exits 3, so
+the usual "needs a look" alert carries it. The two cases to expect:
+
+- **"SnapTrade's connection to Schwab has stopped working."** Schwab's permission runs out
+  every so often. Rafik signs in again at dashboard.snaptrade.com; nothing else to do, the
+  next night catches up.
+- **"a '...' was not recorded, because this job does not know that kind."** Something other
+  than a buy, sell, dividend, transfer or interest (a split, a fee). Ask him how to record
+  it, then teach `schwab.py`. It repeats nightly until then.
+
+SnapTrade's history only starts 2024-12-31, so it cannot check or fill in the older
+hand-entered rows, and there is no positions check for Schwab.
+
 ### When the nightly job says the data needs a look (exit 3)
 
 The job saved the new data and rebuilt the summaries, and then found one of three things.
