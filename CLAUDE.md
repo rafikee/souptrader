@@ -71,7 +71,7 @@ wrapper:
 
 | When | Command | What it does |
 |---|---|---|
-| 01:00 daily | `run-job.sh alpaca-update` | `python -m src.pnl.nightly`: copies new fills, fees, dividends and transfers from Alpaca, rebuilds the summary tables and the trade table, then checks the positions and the cash against Alpaca |
+| 01:00 daily | `run-job.sh alpaca-update` | `python -m src.pnl.nightly`: copies new fills, fees, dividends and transfers from Alpaca, then new activity from the two Schwab accounts (through SnapTrade), rebuilds the summary tables and the trade table, then checks the positions and the cash against Alpaca |
 | 17:05 Mon–Fri | `run-job.sh screener` | `src/screener/main_v2.py`: CANSLIM screen → the list the website shows + tracker tables |
 
 `/home/rafikee/dev/souptrader/run-job.sh` on the Pi is a hand-installed copy of
@@ -111,7 +111,7 @@ pings. The screener has no such monitor, on purpose: it only runs on weekdays.
 On this Mac the repo lives at `~/dev/souq/souptrader` (moved 2026-12-07 with rizq and trade-researcher); every `~/dev/souptrader` path in this file is the **Pi's**, which did not move, because Coolify's bind mount and the Pi crontab point at it.
 
 `~/dev/souptrader` on the Pi is a plain directory, and these exist only there: `data/souptrader.db`,
-`.env` (live Alpaca keys), `.env.screener` (paper keys), `logs/`, and `service_account.json` (the Google key the screener
+`.env` (live Alpaca keys and the SnapTrade settings), `.env.screener` (paper keys), `logs/`, and `service_account.json` (the Google key the screener
 used until 2026-12-02; nothing mounts it any more). The Pi's nightly
 restic backup covers `/home/rafikee/dev`, so they are backed up.
 
@@ -159,7 +159,7 @@ day. A trade scaled out of across two months is in both months' totals and is on
 
 Other rules, all decided on 2026-12-02:
 
-- Shares are matched first-in-first-out. Alpaca's app shows average cost, so a partial sell
+- Shares are matched per owner and per stock (see "The Schwab accounts"), first-in-first-out. Alpaca's app shows average cost, so a partial sell
   can show a different profit there until the position is fully closed.
 - Fills are ordered by their real time and dated by the New York day. Rows from older brokers
   only have a date; on those days buys go before sells.
@@ -358,7 +358,7 @@ same evening led to the cash check, the incomplete-list rule, paper keys for the
 is settled enough for the UI work to start. The website moved from Dash to Flask the same
 night and the P&L page was redone; see "The website".
 
-**`schema.sql` is the live database's schema**, dumped from the Pi on 2026-12-02. The tests
+**`schema.sql` is the live database's schema**, dumped from the Pi on 2026-12-02 and updated on 2026-12-17 when `trades`, `funds` and `round_trips` got their `owner` column. The tests
 build their databases from it, and `tests/test_schema.py` fails if a `CREATE TABLE IF NOT
 EXISTS` in the code stops matching it (editing one of those does not change the live table).
 After changing the live schema, dump it again; the command is at the top of the file.

@@ -39,7 +39,9 @@ repository or the image.
 
 ## Database tables
 
-- `trades`, `funds`, `swings_funding`: raw data from Alpaca, plus history loaded by hand
+- `trades`, `funds`, `swings_funding`: raw data from Alpaca and from two Schwab accounts
+  (read through SnapTrade), plus history loaded by hand. Each row has an `owner`, and rows
+  marked `long_term` are kept out of every number the website shows
 - `monthly_summary`, `quarterly_summary`, `yearly_summary`, `yearly_stock_pnl`: rebuilt nightly
 - `round_trips`: one row per trade, from the first buy until the position is back to zero
   shares, including trades that are still open. Rebuilt nightly.
