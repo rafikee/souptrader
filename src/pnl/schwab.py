@@ -185,7 +185,7 @@ def sync(conn, account, transactions):
         conn.executemany(
             f"INSERT INTO trades ({', '.join(TRADE_COLUMNS)}) "
             f"VALUES ({', '.join('?' * len(TRADE_COLUMNS))})",
-            [[row[c] for c in TRADE_COLUMNS] for row in new_trades])
+            [[row.get(c) for c in TRADE_COLUMNS] for row in new_trades])
         conn.executemany(
             "INSERT INTO funds (id, type, date, amount, platform, owner) "
             "VALUES (?, ?, ?, ?, ?, ?)", new_funds)
@@ -206,6 +206,16 @@ def sync_all(conn, accounts, snaptrade):
                         "at dashboard.snaptrade.com to reconnect it; until then nothing new "
                         "is copied.")
     return problems
+
+
+def add_strategy_columns(conn):
+    """Give `trades` and `round_trips` a strategy column if they lack it. Empty for
+    Rafik's own trades; 'swing' for the swing bot's (see sync.strategy_of)."""
+    with conn:
+        for table in ("trades", "round_trips"):
+            columns = [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+            if columns and "strategy" not in columns:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN strategy TEXT")
 
 
 def add_owner_columns(conn, default_owner):

@@ -157,3 +157,17 @@ def test_evening_fill_stays_on_its_new_york_day():
     assert parse_time("2024-06-04T16:24:19Z")[0] == date(2024, 6, 4)
     assert parse_time("2024-12-26T16:14:05.9Z")[0] == date(2024, 12, 26)
     assert parse_time("2025-08-06T14:40:45.64315Z")[0] == date(2025, 8, 6)
+
+
+def test_a_strategy_is_matched_apart_from_the_owners_own_trades():
+    # The swing bot and Rafik in the same stock, interleaved: each keeps its own lots and round trip.
+    realized, trips, problems = match_equities([
+        row("buy", "2025-03-03T15:00:00Z", 10, 1000.0, owner="Rafik"),
+        row("buy", "2025-03-04T15:00:00Z", 5, 600.0, owner="Rafik", strategy="swing"),
+        row("sell", "2025-03-05T15:00:00Z", 5, 700.0, owner="Rafik", strategy="swing"),
+        row("sell", "2025-03-06T15:00:00Z", 10, 900.0, owner="Rafik"),
+    ])
+    assert problems == []
+    by = {t["strategy"]: t for t in trips}
+    assert by["swing"]["realized_pnl"] == 100.0 and by["swing"]["status"] == "closed"
+    assert by[None]["realized_pnl"] == -100.0

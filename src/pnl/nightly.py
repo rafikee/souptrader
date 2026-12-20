@@ -65,6 +65,7 @@ def main():
     conn = sqlite3.connect(db_path, timeout=30)
     try:
         schwab.add_owner_columns(conn, sync.OWNER)
+        schwab.add_strategy_columns(conn)
         sync.sync(conn, alpaca)
         schwab_problems = sync_schwab(conn)
         unmatched = summary.rebuild(conn)

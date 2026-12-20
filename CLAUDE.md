@@ -197,6 +197,13 @@ works because `summary.py` leaves out `long_term` rows and no page reads `funds`
 **Shares are matched per owner** (`matcher.py`), so one person's sell can never close the
 other's buy of the same stock. Within one owner the broker still does not matter.
 
+**The swing bot's trades are tagged and matched apart** (added 2026-12-20). The live swing
+bot (private repo `rafikee/swing`, run here as `run-job.sh swing`) trades in Rafik's Alpaca
+account with `client_order_id`s that start `swing-`. `sync.strategy_of` copies that into
+`trades.strategy`, and the matcher keys lots by owner, strategy and stock, so the bot's
+round trips (`round_trips.strategy = 'swing'`) never mix with his own. The bot's rules stay
+out of this repo; its own tables (`swing_*`) live in the same database and it writes them itself.
+
 The settings are in the Pi's `.env`: `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY`, and
 `SNAPTRADE_ACCOUNTS`, which lists the accounts as `owner|account id|long-term symbols|after`
 separated by `;`. The symbols are joined with `+`, or `*` for an account that is all

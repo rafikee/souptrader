@@ -14,6 +14,8 @@ Two things come out of one pass over the rows:
 Each person's shares are their own: rows carry an `owner`, and a sell only
 ever closes buys of the same owner in the same stock. Within one owner the
 broker does not matter, because shares have moved between brokers over the years.
+An automated strategy's orders (`strategy`, e.g. 'swing') are matched apart from
+the owner's own trades in the same stock, so the bot's round trips are its own.
 
 Shares are matched first-in-first-out. Alpaca's app shows average cost instead,
 so a partial sell can show a different profit there until the position is fully
@@ -80,6 +82,7 @@ def _new_trip(symbol, day, row):
         "sells": 0,
         "platform": row.get("platform"),
         "owner": row.get("owner"),
+        "strategy": row.get("strategy"),
     }
 
 
@@ -111,13 +114,13 @@ def match_equities(rows):
         items.append((index, row, day, stamp))
     items.sort(key=_sort_key)
 
-    lots = defaultdict(deque)   # (owner, symbol) -> open lots, oldest first
-    current = {}                # (owner, symbol) -> the trade that is open in it
+    lots = defaultdict(deque)   # (owner, strategy, symbol) -> open lots, oldest first
+    current = {}                # (owner, strategy, symbol) -> the trade that is open in it
     realized, trips, problems = [], [], []
 
     for _, row, day, _ in items:
         symbol = row["symbol"]
-        key = (row.get("owner"), symbol)
+        key = (row.get("owner"), row.get("strategy"), symbol)
         side = row["side"]
         qty = float(row["qty"] or 0)
         amount = float(row["amount"] or 0)
@@ -187,5 +190,5 @@ def match_equities(rows):
             problems.append(f"{day} {symbol}: unknown side {side!r} (id {row.get('id')}), ignored")
 
     for trip in trips:
-        _finish(trip, lots[(trip["owner"], trip["symbol"])] if trip["status"] == "open" else ())
+        _finish(trip, lots[(trip["owner"], trip["strategy"], trip["symbol"])] if trip["status"] == "open" else ())
     return realized, trips, problems

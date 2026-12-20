@@ -25,12 +25,26 @@ INTEREST_TYPES = "INT,INTNRA,INTTW"
 TRANSFER_TYPES = "CSD,CSW"
 
 TRADE_COLUMNS = ["id", "side", "filled_time", "amount", "qty", "price", "platform",
-                 "status", "category", "symbol", "asset_class", "description", "owner"]
+                 "status", "category", "symbol", "asset_class", "description", "owner", "strategy"]
 
 # The Alpaca account is Rafik's. Every row says whose it is, because the
 # database also holds another person's account (see schwab.py) and shares are
 # matched per owner.
 OWNER = "Rafik"
+
+# Orders an automated strategy sent carry a client_order_id that starts with the
+# strategy's name and a dash. The swing bot (the private rafikee/swing repo,
+# 2026-12-20) uses 'swing-'. Its shares are matched apart from Rafik's own
+# trades in the same account, so its round trips stay its own.
+STRATEGY_PREFIXES = ("swing",)
+
+
+def strategy_of(order):
+    cid = order.get("client_order_id") or ""
+    for name in STRATEGY_PREFIXES:
+        if cid.startswith(name + "-"):
+            return name
+    return None
 
 
 def order_to_row(order):
@@ -69,6 +83,7 @@ def order_to_row(order):
         "asset_class": asset_class,
         "description": None,
         "owner": OWNER,
+        "strategy": strategy_of(order),
     }
 
 
@@ -118,7 +133,7 @@ def _insert_trades(conn, rows):
     conn.executemany(
         f"INSERT INTO trades ({', '.join(TRADE_COLUMNS)}) "
         f"VALUES ({', '.join('?' * len(TRADE_COLUMNS))})",
-        [[row[c] for c in TRADE_COLUMNS] for row in rows])
+        [[row.get(c) for c in TRADE_COLUMNS] for row in rows])
 
 
 def sync(conn, alpaca):

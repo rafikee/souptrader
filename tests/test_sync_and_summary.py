@@ -268,3 +268,10 @@ def test_fees_not_listed_yet_are_allowed_after_a_sell(cash_conn):
     # The allowance is only for the database being higher, and only for a few days.
     assert len(reconcile.check_cash(cash_conn, FakeAlpaca(cash="107406.50"), today=date(2025, 6, 3))) == 1
     assert len(reconcile.check_cash(cash_conn, alpaca, today=date(2025, 6, 20))) == 1
+
+
+def test_swing_bot_orders_are_tagged():
+    assert sync.order_to_row(order(client_order_id="swing-buy-ABC-20261221"))["strategy"] == "swing"
+    assert sync.order_to_row(order(client_order_id="swing-stop-ABC-20261221-3"))["strategy"] == "swing"
+    assert sync.order_to_row(order(client_order_id="b0a1c2d3-uuid"))["strategy"] is None
+    assert sync.order_to_row(order())["strategy"] is None

@@ -54,7 +54,7 @@ CREATE TABLE round_trips (
     buys INTEGER,
     sells INTEGER,
     platform TEXT
-, owner TEXT);
+, owner TEXT, strategy TEXT);
 
 CREATE TABLE screener_list (
         run_date TEXT NOT NULL,
@@ -132,7 +132,7 @@ CREATE TABLE "trades"    (
   "symbol" TEXT,
   "asset_class" TEXT,
   "description" TEXT
-, owner TEXT);
+, owner TEXT, strategy TEXT);
 
 CREATE TABLE yearly_stock_pnl (
     ticker TEXT,
