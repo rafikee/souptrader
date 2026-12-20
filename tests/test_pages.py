@@ -146,3 +146,28 @@ def test_screener_page_and_old_url(db, client):
     assert html.count('<span class="sym">GOOD</span>') == 1
     assert "Bad Co" in page(client, "/screener?failed=1")
     assert client.get("/screener-performance").status_code == 301
+
+
+def test_swing_page_before_the_bot_starts(db, client):
+    html = page(client, "/swing")
+    assert "has not started trading yet" in html and 'href="/swing"' in html
+
+
+def test_swing_page_shows_live_trades_only(db, client):
+    db.executescript("""
+        CREATE TABLE swing_meta (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE swing_trades (id INTEGER PRIMARY KEY, symbol TEXT, status TEXT, buy_date TEXT, buy_cid TEXT, buy_order_id TEXT, qty REAL,
+          buy_px REAL, stop_px REAL, stop_cid TEXT, stop_order_id TEXT, sell_date TEXT, sell_cid TEXT, sell_order_id TEXT, sell_px REAL, exit TEXT, mode TEXT);
+        CREATE TABLE swing_ledger (date TEXT PRIMARY KEY, cash REAL, value REAL, size REAL, open_trades INTEGER, pool_n INTEGER);
+        INSERT INTO swing_meta VALUES ('launched', '"2026-12-21"'), ('start_value', '20000.0');
+        INSERT INTO swing_trades (symbol, status, buy_date, qty, buy_px, stop_px, sell_date, sell_px, exit, mode) VALUES
+          ('WINR', 'closed', '2026-12-21', 10, 100, 80, '2027-01-15', 150, 'sell', 'live'),
+          ('OPEN', 'open', '2027-01-05', 20, 50, 40, NULL, NULL, NULL, 'live'),
+          ('DRYX', 'closed', '2026-12-21', 10, 100, 80, '2027-01-02', 90, 'sell', 'dry');
+        INSERT INTO swing_ledger VALUES ('2027-01-15', 19500, 20600, 2000, 1, 120);
+    """)
+    db.commit()
+    html = page(client, "/swing")
+    assert "WINR" in html and "OPEN" in html and "DRYX" not in html
+    assert "+$500.00" in html and "+$600.00" in html
+    assert "stop" not in html.lower()               # trades and P&L only, never the rules

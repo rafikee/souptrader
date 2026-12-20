@@ -202,7 +202,7 @@ bot (private repo `rafikee/swing`, run here as `run-job.sh swing`) trades in Raf
 account with `client_order_id`s that start `swing-`. `sync.strategy_of` copies that into
 `trades.strategy`, and the matcher keys lots by owner, strategy and stock, so the bot's
 round trips (`round_trips.strategy = 'swing'`) never mix with his own. The bot's rules stay
-out of this repo; its own tables (`swing_*`) live in the same database and it writes them itself.
+out of this repo; its own tables (`swing_*`) live in the same database and it writes them itself. The **Swing tab** (`/swing`, `src/pages/swing.py`) reads those tables read-only and shows the live bot's trades and P&L only, never its rules; until the bot's first live day it says it has not started.
 
 The settings are in the Pi's `.env`: `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY`, and
 `SNAPTRADE_ACCOUNTS`, which lists the accounts as `owner|account id|long-term symbols|after`

@@ -9,7 +9,7 @@ import sqlite3
 
 from flask import Flask, redirect, render_template, request, url_for
 
-from pages import formats, pnl, screener
+from pages import formats, pnl, screener, swing
 from pages.db import connect
 
 app = Flask(__name__)
@@ -34,6 +34,15 @@ def screener_page():
     try:
         return render_template("screener.html", active="screener",
                                **screener.load(conn, request.args))
+    finally:
+        conn.close()
+
+
+@app.route("/swing")
+def swing_page():
+    conn = connect()
+    try:
+        return render_template("swing.html", active="swing", **swing.load(conn))
     finally:
         conn.close()
 

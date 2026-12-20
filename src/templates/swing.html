@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Swing · SoupTrader{% endblock %}
+{% block main %}
+{% if not started %}
+<p class="empty">The swing bot has not started trading yet.</p>
+{% else %}
+<div class="split">
+  <section class="hero">
+    <h1 class="label">Swing bot · since {{ started | day }}</h1>
+    <p class="big {{ (value - start_value) | tone }}">{{ (value - start_value) | money }}</p>
+    <div class="chart" id="chart" role="img" aria-label="The swing bot's profit since it started, day by day."></div>
+    <p class="note">Started with {{ start_value | money(0, signed=False) }}. Value {{ value | money(0, signed=False) }}{% if value_date %} at the close on {{ value_date | day }}{% endif %}, open trades at that close.</p>
+  </section>
+  <section>
+    <dl class="stats">
+      <div><dt>Realized</dt><dd class="{{ realized | tone }}">{{ realized | money }}</dd></div>
+      <div><dt>Trades closed</dt><dd>{{ closed | length }}</dd></div>
+      <div><dt>Win rate</dt><dd>{{ win_rate | pct(1, signed=False) }}</dd></div>
+      <div><dt>Open</dt><dd>{{ held | length }}</dd></div>
+    </dl>
+  </section>
+</div>
+
+<section>
+  <h2>Open</h2>
+  {% if held %}
+  <table class="rows">
+    <thead><tr><th>Symbol</th><th class="num">Bought</th><th class="num">Price</th><th class="num wide">Shares</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+    {% for t in held %}
+    <tr><td><span class="sym">{{ t.symbol }}</span></td><td class="num">{{ t.buy_date | day }}</td><td class="num">{{ t.buy_px | money(2, signed=False) }}</td>
+        <td class="num wide">{{ t.qty | shares }}</td><td class="num">{{ t.cost | money(0, signed=False) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">Nothing open.</p>{% endif %}
+</section>
+
+<section>
+  <h2>Closed trades</h2>
+  {% if closed %}
+  <table class="rows">
+    <thead><tr><th>Symbol</th><th class="num wide">Bought</th><th class="num">Sold</th><th class="num wide">Cost</th><th class="num">P&amp;L</th><th class="num wide">Return</th></tr></thead>
+    <tbody>
+    {% for t in closed %}
+    <tr>
+      <td><span class="sym">{{ t.symbol }}</span><span class="sub narrow">{{ t.buy_date | day }}</span></td>
+      <td class="num wide">{{ t.buy_date | day }}</td>
+      <td class="num">{{ t.sell_date | day }}</td>
+      <td class="num wide">{{ t.cost | money(0, signed=False) }}</td>
+      <td class="num {{ t.pnl | tone }}">{{ t.pnl | money }}<span class="sub narrow">{{ t.return_pct | pct }}</span></td>
+      <td class="num wide {{ t.return_pct | tone }}">{{ t.return_pct | pct }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">No closed trades yet.</p>{% endif %}
+  <p class="note">The bot trades in the same Alpaca account as the P&amp;L page, so its trades are in those totals too.</p>
+</section>
+<script type="application/json" id="chart-data">{{ chart | tojson }}</script>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}
