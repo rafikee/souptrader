@@ -17,6 +17,10 @@
 # (see src/pnl/nightly.py); that alert goes out at normal priority, because it
 # fires at 01:00 and repeats every night until someone fixes the data.
 #
+# The swing job (added 2026-12-20) is the live swing bot from the private repo rafikee/swing: its own private image,
+# its keys and settings from .env.swing passed as environment variables, and a longer timeout because each run waits
+# for its decision time (10 minutes before the close). It writes its own swing_ tables in data/souptrader.db.
+#
 # If ~/.config/souptrader/kuma-push-url-<job> exists, that Uptime Kuma push
 # monitor is pinged on every run, whatever the exit code. Kuma is there to
 # notice a job that never started; ntfy already covers one that ran and failed.
@@ -29,10 +33,13 @@ IMAGE=ghcr.io/rafikee/souptrader:latest
 NTFY_URL_FILE=/home/rafikee/.config/souptrader/ntfy-url
 KUMA_URL_FILE="/home/rafikee/.config/souptrader/kuma-push-url-$JOB"
 
+LIMIT=30m
+ENV_MODE=mount
 case "$JOB" in
   alpaca-update) CMD='python -m src.pnl.nightly' ;;
   screener)      CMD='python src/screener/main_v2.py' ;;
-  *) echo "usage: $0 alpaca-update|screener" >&2; exit 2 ;;
+  swing)         CMD='python -m swing.live.run'; IMAGE=ghcr.io/rafikee/swing:latest; LIMIT=120m; ENV_MODE=vars ;;
+  *) echo "usage: $0 alpaca-update|screener|swing" >&2; exit 2 ;;
 esac
 
 ENV_FILE="$BASE/.env"
@@ -51,13 +58,14 @@ run() {
   # image has not changed.
   docker pull -q "$IMAGE" || echo "docker pull failed, running the image already on disk"
   # The fixed name stops two runs of the same job from overlapping.
-  timeout 30m docker run --rm --name "souptrader-$JOB" \
+  if [ "$ENV_MODE" = vars ]; then ENV_ARGS=(--env-file "$ENV_FILE"); else ENV_ARGS=(-v "$ENV_FILE:/app/.env:ro"); fi
+  timeout "$LIMIT" docker run --rm --name "souptrader-$JOB" \
     --user 1000:1000 \
     -e TZ=America/Los_Angeles \
     -e PYTHONUNBUFFERED=1 \
     -v "$BASE/data:/app/data" \
     -v "$BASE/logs:/app/logs" \
-    -v "$ENV_FILE:/app/.env:ro" \
+    "${ENV_ARGS[@]}" \
     "$IMAGE" sh -c "$CMD"
 }
 
@@ -67,7 +75,7 @@ RC=$?
 if [ "$RC" -eq 124 ]; then
   # timeout stopped the docker client, not the container.
   docker rm -f "souptrader-$JOB" >/dev/null 2>&1
-  echo "Job ran longer than 30 minutes and was stopped." >> "$OUT"
+  echo "Job ran longer than $LIMIT and was stopped." >> "$OUT"
 fi
 echo "===== $JOB finished $(date), exit code $RC =====" >> "$OUT"
 echo >> "$OUT"
